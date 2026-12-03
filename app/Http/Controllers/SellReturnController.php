@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\BusinessLocation;
 use App\Contact;
 use App\Events\TransactionPaymentDeleted;
+use App\ProductSerialNumber;
+use App\SerialNumberHistory;
 use App\Transaction;
 use App\TransactionSellLine;
 use App\User;
@@ -241,7 +243,7 @@ class SellReturnController extends Controller
         }
 
         $sell = Transaction::where('business_id', $business_id)
-                            ->with(['sell_lines', 'location', 'return_parent', 'contact', 'tax', 'sell_lines.sub_unit', 'sell_lines.product', 'sell_lines.product.unit'])
+                            ->with(['sell_lines', 'location', 'return_parent', 'contact', 'tax', 'sell_lines.sub_unit', 'sell_lines.product', 'sell_lines.product.unit', 'sell_lines.serial_numbers'])
                             ->find($id);
 
         foreach ($sell->sell_lines as $key => $value) {
@@ -298,7 +300,7 @@ class SellReturnController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
 
-            if (get_class($e) == \App\Exceptions\PurchaseSellMismatch::class) {
+            if ($e instanceof \App\Exceptions\PurchaseSellMismatch || $e instanceof \InvalidArgumentException) {
                 $msg = $e->getMessage();
             } else {
                 \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
@@ -419,6 +421,33 @@ class SellReturnController extends Controller
 
                 if (! empty($sell_return)) {
                     $transaction_payments = $sell_return->payment_lines;
+
+                    $returned_serials = ProductSerialNumber::where('return_transaction_id', $sell_return->id)->get();
+                    foreach ($returned_serials as $rs) {
+                        if ($rs->status !== ProductSerialNumber::STATUS_IN_STOCK) {
+                            throw new \InvalidArgumentException("Cannot delete sell return: serial '{$rs->serial_number}' has already been sold or moved again.");
+                        }
+                        $parent_sell_line = $sell_lines->where('product_id', $rs->product_id)->where('variation_id', $rs->variation_id)->first();
+                        $rs->status = ProductSerialNumber::STATUS_SOLD;
+                        $rs->sell_transaction_id = $sell_return->return_parent_id;
+                        $rs->sell_line_id = $parent_sell_line ? $parent_sell_line->id : null;
+                        $rs->sold_at = $sell_return->created_at;
+                        $rs->return_transaction_id = null;
+                        $rs->source_type = ProductSerialNumber::SOURCE_PURCHASE;
+                        $rs->save();
+
+                        SerialNumberHistory::create([
+                            'business_id' => $business_id,
+                            'serial_number_id' => $rs->id,
+                            'action' => 'sell_return_deleted',
+                            'transaction_id' => $sell_return->id,
+                            'from_location_id' => $rs->location_id,
+                            'to_location_id' => $rs->location_id,
+                            'from_status' => ProductSerialNumber::STATUS_IN_STOCK,
+                            'to_status' => ProductSerialNumber::STATUS_SOLD,
+                            'created_by' => request()->session()->get('user.id'),
+                        ]);
+                    }
 
                     foreach ($sell_lines as $sell_line) {
                         if ($sell_line->quantity_returned > 0) {

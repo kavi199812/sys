@@ -228,6 +228,14 @@ class AdminSidebarMenu
                             __('lang_v1.warranties'),
                             ['icon' => '', 'active' => request()->segment(1) == 'warranties']
                         );
+
+                        if (auth()->user()->can('product.view') || auth()->user()->can('sell.view') || auth()->user()->can('purchase.view')) {
+                            $sub->url(
+                                action([\App\Http\Controllers\SerialNumberController::class, 'index']),
+                                __('lang_v1.serial_number_lookup'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'serial-numbers']
+                            );
+                        }
                     },
                     ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
                     <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>

@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\BusinessLocation;
 use App\Product;
+use App\ProductSerialNumber;
 use App\PurchaseLine;
 use App\Transaction;
 use App\Utils\ProductUtil;
+use App\Utils\SerialNumberUtil;
 use App\Utils\TransactionUtil;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -61,7 +63,9 @@ class OpeningStockController extends Controller
             $transactions = Transaction::where('business_id', $business_id)
                                 ->where('opening_stock_product_id', $product_id)
                                 ->where('type', 'opening_stock')
-                                ->with(['purchase_lines'])
+                                ->with(['purchase_lines', 'purchase_lines.serial_numbers' => function ($q) {
+                                    $q->where('status', ProductSerialNumber::STATUS_IN_STOCK);
+                                }])
                                 ->get();
 
             $purchases = [];
@@ -86,6 +90,7 @@ class OpeningStockController extends Controller
                     $purchase_lines[$purchase_line->variation_id][$k]['purchase_line_note'] = $transaction->additional_notes;
                     $purchase_lines[$purchase_line->variation_id][$k]['location_id'] = $transaction->location_id;
                     $purchase_lines[$purchase_line->variation_id][$k]['secondary_unit_quantity'] = $purchase_line->secondary_unit_quantity;
+                    $purchase_lines[$purchase_line->variation_id][$k]['serial_numbers'] = $purchase_line->serial_numbers->pluck('serial_number')->values()->all();
                 }
             }
 
@@ -167,6 +172,8 @@ class OpeningStockController extends Controller
                 $transaction_date = \Carbon::createFromFormat('Y-m-d', $transaction_date)->toDateTimeString();
 
                 DB::beginTransaction();
+                $serialUtil = new SerialNumberUtil();
+                $new_serial_inputs = [];
 
                 //$key_os is the location_id
                 foreach ($opening_stocks as $location_id => $value) {
@@ -182,8 +189,10 @@ class OpeningStockController extends Controller
                                 $purchase_price = $this->productUtil->num_uf(trim($pl['purchase_price']));
                                 $item_tax = $this->productUtil->calc_percentage($purchase_price, $tax_percent);
                                 $purchase_price_inc_tax = $purchase_price + $item_tax;
-                                $qty_remaining = $this->productUtil->num_uf(trim($pl['quantity']));
+                                $entered_qty_remaining = $this->productUtil->num_uf(trim($pl['quantity']));
+                                $qty_remaining = $entered_qty_remaining;
                                 $secondary_unit_quantity = isset($pl['secondary_unit_quantity']) ? $this->productUtil->num_uf(trim($pl['secondary_unit_quantity'])) : 0;
+                                $raw_serials = $pl['serial_numbers'] ?? [];
 
                                 $exp_date = null;
                                 if (! empty($pl['exp_date'])) {
@@ -239,12 +248,26 @@ class OpeningStockController extends Controller
 
                                     $purchase_line->save();
 
+                                    if ($product->enable_serial_number == 1) {
+                                        $serialUtil->syncOpeningStockInStockSerials(
+                                            (int) $business_id,
+                                            (int) $location_id,
+                                            $purchase_line,
+                                            $raw_serials,
+                                            (float) $entered_qty_remaining,
+                                            $user_id
+                                        );
+                                    }
+
                                     $edit_transaction_data[$purchase_line->transaction_id] = [
                                         'transaction_date' => $transaction_date,
                                         'additional_notes' => $purchase_line_note,
                                     ];
                                 } else {
                                     $new_purchase_lines[] = $purchase_line;
+                                    if (! empty($purchase_line)) {
+                                        $new_serial_inputs[spl_object_id($purchase_line)] = $raw_serials;
+                                    }
                                     $new_transaction_data[] = [
                                         'transaction_date' => $transaction_date,
                                         'additional_notes' => $purchase_line_note,
@@ -297,6 +320,7 @@ class OpeningStockController extends Controller
                                         );
                                     }
                                     //Delete deleted purchase lines
+                                    $serialUtil->deletePurchaseLinesSerials($delete_purchase_line_ids, (int) $transaction->location_id);
                                     PurchaseLine::where('transaction_id', $transaction->id)
                                                 ->whereIn('id', $delete_purchase_line_ids)
                                                 ->delete();
@@ -321,6 +345,7 @@ class OpeningStockController extends Controller
                         if (count($delete_transactions) > 0) {
                             foreach ($delete_transactions as $delete_transaction) {
                                 $delete_purchase_lines = $delete_transaction->purchase_lines;
+                                $serialUtil->deletePurchaseLinesSerials($delete_purchase_lines->pluck('id'), (int) $location_id);
 
                                 foreach ($delete_purchase_lines as $delete_purchase_line) {
                                     $this->productUtil->decreaseProductQuantity($product->id, $delete_purchase_line->variation_id, $location_id, $delete_purchase_line->quantity);
@@ -358,6 +383,18 @@ class OpeningStockController extends Controller
 
                                 $transaction->purchase_lines()->saveMany([$new_purchase_line]);
 
+                                if ($product->enable_serial_number == 1) {
+                                    $raw_new_serials = $new_serial_inputs[spl_object_id($new_purchase_line)] ?? [];
+                                    $serialUtil->syncOpeningStockInStockSerials(
+                                        (int) $business_id,
+                                        (int) $location_id,
+                                        $new_purchase_line,
+                                        $raw_new_serials,
+                                        (float) $new_purchase_line->quantity,
+                                        $user_id
+                                    );
+                                }
+
                                 //Adjust stock over selling if found
                                 $this->productUtil->adjustStockOverSelling($transaction);
                             }
@@ -378,6 +415,10 @@ class OpeningStockController extends Controller
             $output = ['success' => 0,
                 'msg' => $e->getMessage(),
             ];
+
+            if (request()->ajax()) {
+                return $output;
+            }
 
             return back()->with('status', $output);
         }

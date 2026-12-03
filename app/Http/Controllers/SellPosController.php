@@ -38,6 +38,7 @@ use App\InvoiceLayout;
 use App\InvoiceScheme;
 use App\Media;
 use App\Product;
+use App\ProductSerialNumber;
 use App\SellingPriceGroup;
 use App\TaxRate;
 use App\Transaction;
@@ -51,6 +52,7 @@ use App\Utils\ContactUtil;
 use App\Utils\ModuleUtil;
 use App\Utils\NotificationUtil;
 use App\Utils\ProductUtil;
+use App\Utils\SerialNumberUtil;
 use App\Utils\TransactionUtil;
 use App\Variation;
 use App\Warranty;
@@ -874,6 +876,7 @@ class SellPosController extends Controller
                 'variations.sub_sku',
                 'p.barcode_type',
                 'p.enable_sr_no',
+                'p.enable_serial_number',
                 'variations.id as variation_id',
                 'units.short_name as unit',
                 'units.allow_decimal as unit_allow_decimal',
@@ -916,6 +919,11 @@ class SellPosController extends Controller
                     }
 
                     $sell_details[$key]->formatted_qty_available = $this->productUtil->num_f($value->qty_available, false, null, true);
+
+                    $sell_details[$key]->sold_serial_numbers = ProductSerialNumber::where('sell_line_id', $value->id)
+                        ->orderBy('id', 'asc')
+                        ->pluck('serial_number')
+                        ->all();
 
                     //Add available lot numbers for dropdown to sell lines
                     $lot_numbers = [];
@@ -1329,6 +1337,10 @@ class SellPosController extends Controller
                             }
                         }
                     }
+                }
+
+                if ($status_before == 'final' && $transaction->type == 'sell') {
+                    (new SerialNumberUtil())->releaseSellSerials($transaction, $user_id, 'reverted');
                 }
 
                 //Update Sell lines

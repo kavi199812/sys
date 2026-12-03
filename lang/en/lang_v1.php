@@ -1548,5 +1548,17 @@ return [
     'in_stock' => 'in stock',
     'cogs' => 'COGS:',
     'cogs_help_text' => 'Cost of Goods Sold = Starting inventory(opening stock) + purchases − ending inventory(closing stock)',
-    'overall_summary' => 'Overall Summary'
+    'overall_summary' => 'Overall Summary',
+    'enable_serial_number' => 'Enable Unit Serial Number Tracking',
+    'tooltip_enable_serial_number' => 'Track unique unit serial numbers on purchase, stock-in, sales/POS, returns, and warranty lookup.',
+    'serial_numbers' => 'Serial Numbers',
+    'serial_number' => 'Serial Number',
+    'serial_number_lookup' => 'Serial Number Lookup',
+    'enter_serial_numbers' => 'Enter / Scan Serial Numbers',
+    'select_serial_numbers' => 'Select / Scan Serial Numbers',
+    'free_item' => 'Free Item',
+    'reference_unit_cost' => 'Ref. Unit Cost',
+    'effective_unit_cost' => 'Eff. Unit Cost',
+    'cost_allocation_applied' => 'Proportional Cost Allocation Applied',
+    'show_serial_numbers' => 'Show Sold Serial Numbers',
 ];

@@ -486,6 +486,8 @@ class ProductController extends Controller
                 $product_details['enable_sr_no'] = 1;
             }
 
+            $product_details['enable_serial_number'] = (! empty($product_details['enable_stock']) && $product_details['enable_stock'] == 1 && ! empty($request->input('enable_serial_number')) && $request->input('enable_serial_number') == 1) ? 1 : 0;
+
             //upload document
             $product_details['image'] = $this->productUtil->uploadFile($request, 'image', config('constants.product_img_path'), 'image');
             $common_settings = session()->get('business.common_settings');
@@ -760,6 +762,12 @@ class ProductController extends Controller
                 $product->enable_sr_no = 1;
             } else {
                 $product->enable_sr_no = 0;
+            }
+
+            if ($product->enable_stock == 1 && ! empty($request->input('enable_serial_number')) && $request->input('enable_serial_number') == 1) {
+                $product->enable_serial_number = 1;
+            } else {
+                $product->enable_serial_number = 0;
             }
 
             //upload document
@@ -1498,6 +1506,8 @@ class ProductController extends Controller
             if (! empty($request->input('enable_sr_no')) && $request->input('enable_sr_no') == 1) {
                 $product_details['enable_sr_no'] = 1;
             }
+
+            $product_details['enable_serial_number'] = (! empty($product_details['enable_stock']) && $product_details['enable_stock'] == 1 && ! empty($request->input('enable_serial_number')) && $request->input('enable_serial_number') == 1) ? 1 : 0;
 
             $product_details['warranty_id'] = ! empty($request->input('warranty_id')) ? $request->input('warranty_id') : null;
 
@@ -2300,20 +2310,44 @@ class ProductController extends Controller
         if (request()->ajax()) {
 
             //for ajax call $id is variation id else it is product id
-            $stock_details = $this->productUtil->getVariationStockDetails($business_id, $id, request()->input('location_id'));
-            $stock_history = $this->productUtil->getVariationStockHistory($business_id, $id, request()->input('location_id'));
+            $location_id = request()->input('location_id');
+            $stock_details = $this->productUtil->getVariationStockDetails($business_id, $id, $location_id);
+            $stock_history = $this->productUtil->getVariationStockHistory($business_id, $id, $location_id);
 
             //if mismach found update stock in variation location details
             if (isset($stock_history[0]) && (float) $stock_details['current_stock'] != (float) $stock_history[0]['stock']) {
                 VariationLocationDetails::where('variation_id',
                                             $id)
-                                    ->where('location_id', request()->input('location_id'))
+                                    ->where('location_id', $location_id)
                                     ->update(['qty_available' => $stock_history[0]['stock']]);
                 $stock_details['current_stock'] = $stock_history[0]['stock'];
             }
 
+            $variation = Variation::whereHas('product', function ($q) use ($business_id) {
+                $q->where('business_id', $business_id);
+            })->with('product')->find($id);
+
+            $is_serial_tracked = ! empty($variation->product) && (int) $variation->product->enable_serial_number === 1;
+            $in_stock_serials = collect();
+            if ($is_serial_tracked) {
+                $serialUtil = app(\App\Utils\SerialNumberUtil::class);
+                $serial_map = $serialUtil->getSerialNumbersByStockHistory($business_id, (int) $id, $stock_history);
+                foreach ($stock_history as $idx => $row) {
+                    $txId = (int) ($row['transaction_id'] ?? 0);
+                    $stock_history[$idx]['serial_numbers'] = $serial_map[$txId] ?? [];
+                }
+                $in_stock_serials = \App\ProductSerialNumber::where('business_id', $business_id)
+                    ->where('variation_id', $id)
+                    ->when(! empty($location_id), function ($q) use ($location_id) {
+                        $q->where('location_id', $location_id);
+                    })
+                    ->where('status', \App\ProductSerialNumber::STATUS_IN_STOCK)
+                    ->orderBy('id', 'asc')
+                    ->get(['id', 'serial_number', 'source_type']);
+            }
+
             return view('product.stock_history_details')
-                ->with(compact('stock_details', 'stock_history'));
+                ->with(compact('stock_details', 'stock_history', 'is_serial_tracked', 'in_stock_serials'));
         }
 
         $product = Product::where('business_id', $business_id)

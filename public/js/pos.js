@@ -815,6 +815,10 @@ $(document).ready(function() {
                 return false;
             }
 
+            if (!validate_sell_serial_numbers()) {
+                return false;
+            }
+
             if (cnf) {
                 disable_pos_form_actions();
 
@@ -1117,12 +1121,53 @@ $(document).ready(function() {
             }
         }
 
+        var saleStatus = $('#status').length ? $('#status').val() : 'final';
+        var saleType = $('#sale_type').length ? $('#sale_type').val() : 'sell';
+        if (saleStatus === 'final' && saleType !== 'sales_order' && !validate_sell_serial_numbers()) {
+            return false;
+        }
+
         if (sell_form.valid()) {
             window.onbeforeunload = null;
             $(this).attr('disabled', true);
             sell_form.submit();
         }
     });
+
+    function validate_sell_serial_numbers() {
+        var errorMsg = null;
+        $('table#pos_table tbody tr.product_row').each(function() {
+            var row = $(this);
+            var btn = row.find('.open_sell_serial_modal');
+            if (!btn.length) return;
+
+            var productName = btn.data('product-name') || 'Product';
+            var qty = __read_number(row.find('.pos_quantity')) || 0;
+            var mult = parseFloat(row.find('.base_unit_multiplier').val()) || 1;
+            qty = qty * mult;
+            if (qty <= 0 || Math.abs(qty - Math.round(qty)) > 0.0001) {
+                errorMsg = productName + ': Serial-tracked items require a positive whole-number quantity.';
+                return false;
+            }
+
+            var raw = row.find('.sell_serial_numbers_input').val() || '';
+            var list = raw
+                .split(/[\r\n,;]+/)
+                .map(function(s) { return s.trim(); })
+                .filter(function(s) { return s.length > 0; });
+
+            if (list.length !== Math.round(qty)) {
+                errorMsg = productName + ': Please select ' + Math.round(qty) + ' serial number(s) (selected ' + list.length + ').';
+                return false;
+            }
+        });
+
+        if (errorMsg) {
+            toastr.error(errorMsg);
+            return false;
+        }
+        return true;
+    }
 
     //REPAIR MODULE:check if repair module field is present send data to filter product
     var is_enabled_stock = null;

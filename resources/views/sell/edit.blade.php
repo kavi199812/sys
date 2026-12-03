@@ -855,6 +855,8 @@
 
 @include('sale_pos.partials.configure_search_modal')
 
+@include('serial_numbers.partials.serial_select_modal')
+
 @stop
 
 @section('javascript')

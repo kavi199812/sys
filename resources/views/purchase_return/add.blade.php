@@ -79,6 +79,22 @@
 			                  	- {{ $purchase_line->variations->product_variation->name}}
 			                  	- {{ $purchase_line->variations->name}}
 			                 	@endif
+			                 	@if($purchase_line->product->enable_serial_number == 1)
+			                 		@php
+			                 			$in_stock_serials = $purchase_line->serial_numbers->where('status', \App\ProductSerialNumber::STATUS_IN_STOCK);
+			                 		@endphp
+			                 		@if($in_stock_serials->isNotEmpty())
+			                 			<div style="margin-top: 5px;">
+			                 				<small class="text-info"><strong>@lang('lang_v1.select_serial_numbers') to Return:</strong></small><br>
+			                 				@foreach($in_stock_serials as $sn)
+			                 					<label class="checkbox-inline" style="margin-left: 0; margin-right: 10px; font-weight: normal;">
+			                 						<input type="checkbox" name="return_serial_numbers[{{$purchase_line->id}}][]" value="{{ $sn->serial_number }}">
+			                 						{{ $sn->serial_number }}
+			                 					</label>
+			                 				@endforeach
+			                 			</div>
+			                 		@endif
+			                 	@endif
 			              	</td>
 			              	<td><span class="display_currency" data-currency_symbol="true">{{ $purchase_line->purchase_price_inc_tax }}</span></td>
 			              	<td><span class="display_currency" data-is_quantity="true" data-currency_symbol="false">{{ $purchase_line->quantity }}</span> {{$unit_name}}</td>

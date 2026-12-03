@@ -15,6 +15,7 @@ use App\Exceptions\AdvanceBalanceNotAvailable;
 use App\Exceptions\PurchaseSellMismatch;
 use App\InvoiceScheme;
 use App\Product;
+use App\ProductSerialNumber;
 use App\PurchaseLine;
 use App\Restaurant\ResTable;
 use App\TaxRate;
@@ -292,6 +293,8 @@ class TransactionUtil extends Util
         $modifiers_formatted = [];
         $combo_lines = [];
         $products_modified_combo = [];
+        $edited_line_serial_inputs = [];
+        $new_line_serial_inputs = [];
         foreach ($products as $product) {
             $multiplier = 1;
             if (isset($product['sub_unit_id']) && $product['sub_unit_id'] == $product['product_unit_id']) {
@@ -306,6 +309,7 @@ class TransactionUtil extends Util
             if (! empty($product['transaction_sell_lines_id'])) {
                 $edit_id_temp = $this->editSellLine($product, $location_id, $status_before, $multiplier, $uf_data);
                 $edit_ids = array_merge($edit_ids, $edit_id_temp);
+                $edited_line_serial_inputs[$product['transaction_sell_lines_id']] = $product['serial_numbers'] ?? [];
 
                 //update or create modifiers for existing sell lines
                 if ($this->isModuleEnabled('modifiers')) {
@@ -418,7 +422,9 @@ class TransactionUtil extends Util
                     $modifiers_array[] = $sell_line_modifiers;
                 }
 
-                $lines_formatted[] = new TransactionSellLine($line);
+                $line_model = new TransactionSellLine($line);
+                $lines_formatted[] = $line_model;
+                $new_line_serial_inputs[spl_object_id($line_model)] = $product['serial_numbers'] ?? [];
 
                 $sell_line_warranties[] = ! empty($product['warranty_id']) ? $product['warranty_id'] : 0;
 
@@ -482,6 +488,43 @@ class TransactionUtil extends Util
 
         if (! empty($modifiers_formatted)) {
             $transaction->sell_lines()->saveMany($modifiers_formatted);
+        }
+
+        if ($transaction->type == 'sell' && $transaction->status == 'final') {
+            $serialUtil = new SerialNumberUtil();
+            $user_id = auth()->id();
+
+            if (! empty($edited_line_serial_inputs)) {
+                $edited_lines = TransactionSellLine::with('product')
+                    ->whereIn('id', array_keys($edited_line_serial_inputs))
+                    ->get();
+                foreach ($edited_lines as $edited_line) {
+                    if ($edited_line->product && $edited_line->product->enable_serial_number == 1) {
+                        $serialUtil->sellSerials(
+                            (int) $transaction->business_id,
+                            (int) $location_id,
+                            $transaction,
+                            $edited_line,
+                            $edited_line_serial_inputs[$edited_line->id] ?? [],
+                            $user_id
+                        );
+                    }
+                }
+            }
+
+            foreach ($lines_formatted as $new_sell_line) {
+                $new_sell_line->loadMissing('product');
+                if ($new_sell_line->product && $new_sell_line->product->enable_serial_number == 1) {
+                    $serialUtil->sellSerials(
+                        (int) $transaction->business_id,
+                        (int) $location_id,
+                        $transaction,
+                        $new_sell_line,
+                        $new_line_serial_inputs[spl_object_id($new_sell_line)] ?? [],
+                        $user_id
+                    );
+                }
+            }
         }
 
         if ($return_deleted) {
@@ -2108,6 +2151,17 @@ class TransactionUtil extends Util
             if ($is_product_expiry_enabled == 1 && $il->show_expiry == 1) {
                 $line_array['product_expiry'] = ! empty($line->lot_details->exp_date) ? $this->format_date($line->lot_details->exp_date, false, $business_details) : null;
                 $line_array['product_expiry_label'] = __('lang_v1.expiry');
+            }
+
+            if (! isset($il->show_serial_numbers) || $il->show_serial_numbers == 1) {
+                $sold_serials = ProductSerialNumber::where('sell_line_id', $line->id)
+                    ->orderBy('id', 'asc')
+                    ->pluck('serial_number')
+                    ->all();
+                if (! empty($sold_serials)) {
+                    $line_array['serial_numbers'] = implode(', ', $sold_serials);
+                    $line_array['serial_numbers_label'] = __('lang_v1.serial_numbers');
+                }
             }
 
             //Set warranty data if enabled
@@ -4843,6 +4897,11 @@ class TransactionUtil extends Util
                 $transaction_payments = $transaction->payment_lines;
                 $deleted_sell_lines = $transaction->sell_lines;
                 $deleted_sell_lines_ids = $deleted_sell_lines->pluck('id')->toArray();
+
+                if ($transaction->type == 'sell') {
+                    (new SerialNumberUtil())->releaseSellSerials($transaction, auth()->id(), 'sell_deleted');
+                }
+
                 $this->deleteSellLines(
                     $deleted_sell_lines_ids,
                     $transaction->location_id
@@ -6115,10 +6174,13 @@ class TransactionUtil extends Util
 
         //Update quantity returned in sell line
         $returns = [];
+        $return_serials = [];
         $product_lines = $input['products'];
         foreach ($product_lines as $product_line) {
             $returns[$product_line['sell_line_id']] = $uf_number ? $this->num_uf($product_line['quantity']) : $product_line['quantity'];
+            $return_serials[$product_line['sell_line_id']] = $product_line['return_serial_numbers'] ?? [];
         }
+        $serialUtil = new SerialNumberUtil();
         foreach ($sell->sell_lines as $sell_line) {
             if (array_key_exists($sell_line->id, $returns)) {
                 $multiplier = 1;
@@ -6132,6 +6194,17 @@ class TransactionUtil extends Util
 
                 $sell_line->quantity_returned = $quantity;
                 $sell_line->save();
+
+                $sell_line->loadMissing('product');
+                if ($quantity > 0 && $sell_line->product && $sell_line->product->enable_serial_number == 1) {
+                    $serialUtil->returnSoldSerials(
+                        $sell_return,
+                        $sell_line,
+                        $return_serials[$sell_line->id] ?? [],
+                        (float) $quantity,
+                        $user_id
+                    );
+                }
 
                 //update quantity sold in corresponding purchase lines
                 $this->updateQuantitySoldFromSellLine($sell_line, $quantity, $quantity_before, false);

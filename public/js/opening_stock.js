@@ -75,12 +75,16 @@ $(document).on('click', 'button#add_opening_stock_btn', function(e) {
             __disable_submit_button(btn);
         },
         success: function(result) {
+            btn.removeAttr('disabled');
             if (result.success == true) {
                 $('#opening_stock_modal').modal('hide');
                 toastr.success(result.msg);
             } else {
                 toastr.error(result.msg);
             }
+        },
+        error: function() {
+            btn.removeAttr('disabled');
         },
     });
     return false;

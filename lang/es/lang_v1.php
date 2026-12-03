@@ -1599,5 +1599,17 @@ return [
 'in_stock' => 'සාමාන්‍ය ගබඩා',
 'cogs' => 'COGS:',
 'cogs_help_text' => 'COGS = ආරම්භක භාණ්ඩ + මිලදී ගැනීම් − අවසාන භාණ්ඩ',
-'overall_summary' => 'මුළු සාරාංශය'
+'overall_summary' => 'මුළු සාරාංශය',
+'enable_serial_number' => 'ඒකක Serial Number ලුහුබැඳීම සක්‍රීය කරන්න',
+'tooltip_enable_serial_number' => 'මිලදී ගැනීම්, විකුණුම්/POS, ආපසු භාරගැනීම් සහ වගකීම් පරීක්ෂාව සඳහා එක් එක් අයිතමයේ Serial Number වෙන වෙනම record කරන්න.',
+'serial_numbers' => 'Serial Numbers',
+'serial_number' => 'Serial Number',
+'serial_number_lookup' => 'Serial Number සෙවුම',
+'enter_serial_numbers' => 'Serial Numbers ඇතුළත් / Scan කරන්න',
+'select_serial_numbers' => 'Serial Numbers තෝරන්න / Scan කරන්න',
+'free_item' => 'නොමිලේ අයිතමය (Free)',
+'reference_unit_cost' => 'සාමාන්‍ය මිල (Ref. Cost)',
+'effective_unit_cost' => 'වෙන් කළ ඒකක පිරිවැය',
+'cost_allocation_applied' => 'සමානුපාතික පිරිවැය බෙදීම යොදා ඇත',
+'show_serial_numbers' => 'විකුණූ Serial Numbers පෙන්වන්න',
 ];

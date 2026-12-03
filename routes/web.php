@@ -49,6 +49,7 @@ use App\Http\Controllers\SellController;
 use App\Http\Controllers\SellingPriceGroupController;
 use App\Http\Controllers\SellPosController;
 use App\Http\Controllers\SellReturnController;
+use App\Http\Controllers\SerialNumberController;
 use App\Http\Controllers\StockAdjustmentController;
 use App\Http\Controllers\StockTransferController;
 use App\Http\Controllers\TaxonomyController;
@@ -462,6 +463,10 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('regenerate', [Install\ModulesController::class, 'regenerate']);
 
     Route::resource('warranties', WarrantyController::class);
+
+    Route::get('serial-numbers', [SerialNumberController::class, 'index'])->name('serial-numbers.index');
+    Route::get('serial-numbers/available', [SerialNumberController::class, 'getAvailableSerials'])->name('serial-numbers.available');
+    Route::get('serial-numbers/{id}', [SerialNumberController::class, 'show'])->name('serial-numbers.show');
 
     Route::resource('dashboard-configurator', DashboardConfiguratorController::class)
     ->only(['edit', 'update']);

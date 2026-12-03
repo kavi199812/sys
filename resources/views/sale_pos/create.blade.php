@@ -96,6 +96,8 @@
 
     @include('sale_pos.partials.weighing_scale_modal')
 
+    @include('serial_numbers.partials.serial_select_modal')
+
 @stop
 @section('css')
     <!-- include module css -->

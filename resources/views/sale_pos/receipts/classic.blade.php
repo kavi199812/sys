@@ -205,6 +205,9 @@
 						@if(!empty($line['sell_line_note']))
 							<span class="si-sn">{!! $line['sell_line_note'] !!}</span>
 						@endif
+						@if(!empty($line['serial_numbers']))
+							<span class="si-sn"><strong>{{ $line['serial_numbers_label'] ?? 'Serial Numbers' }}:</strong> {{ $line['serial_numbers'] }}</span>
+						@endif
 						@if(!empty($line['lot_number']))<br>{{ $line['lot_number_label'] }}: {{ $line['lot_number'] }} @endif
 						@if(!empty($line['product_expiry'])), {{ $line['product_expiry_label'] }}: {{ $line['product_expiry'] }} @endif
 						@if(!empty($line['warranty_name']))<br><small>{{ $line['warranty_name'] }}</small>@endif

@@ -27,6 +27,9 @@ class Transaction extends Model
         'sales_order_ids' => 'array',
         'export_custom_fields_info' => 'array',
         'purchase_requisition_ids' => 'array',
+        'has_free_items' => 'boolean',
+        'cost_allocation_applied' => 'boolean',
+        'cost_allocation_meta' => 'array',
     ];
 
     /**
@@ -407,5 +410,13 @@ class Transaction extends Model
         return $sales_orders;
     }
 
-   
+    public function serial_numbers_purchased()
+    {
+        return $this->hasMany(\App\ProductSerialNumber::class, 'purchase_transaction_id');
+    }
+
+    public function serial_numbers_sold()
+    {
+        return $this->hasMany(\App\ProductSerialNumber::class, 'sell_transaction_id');
+    }
 }

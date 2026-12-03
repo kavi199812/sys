@@ -225,6 +225,15 @@
           </div>
 
           <div class="col-sm-4">
+            <div class="checkbox">
+              <label>
+                {!! Form::checkbox('enable_serial_number', 1, $product->enable_serial_number, ['class' => 'input-icheck', 'id' => 'enable_serial_number']); !!} <strong>@lang('lang_v1.enable_serial_number')</strong>
+              </label>
+              @show_tooltip(__('lang_v1.tooltip_enable_serial_number'))
+            </div>
+          </div>
+
+          <div class="col-sm-4">
           <div class="form-group">
             <br>
             <label>

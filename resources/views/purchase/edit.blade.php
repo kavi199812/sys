@@ -277,6 +277,18 @@
 
             </div>
         </div>
+        <div class="row">
+            <div class="col-sm-12">
+                <div id="cost_allocation_summary_box" class="alert alert-info @if(!$purchase->cost_allocation_applied) hide @endif" style="margin-top: 12px; margin-bottom: 0;">
+                    <i class="fa fa-info-circle"></i>
+                    <strong>@lang('lang_v1.cost_allocation_applied'):</strong>
+                    Paid Total: <strong id="ca_paid_total">0.00</strong> |
+                    Total Reference Value: <strong id="ca_ref_total">0.00</strong> |
+                    Allocation Ratio: <strong id="ca_ratio">1.0000</strong>
+                    <span class="text-muted small">(Supplier invoice total remains unchanged; effective unit costs above are used for stock valuation &amp; COGS.)</span>
+                </div>
+            </div>
+        </div>
     @endcomponent
 
     @component('components.widget', ['class' => 'box-primary'])
@@ -533,6 +545,7 @@
   @include('contact.create', ['quick_add' => true])
 </div>
 @include('purchase.partials.import_purchase_products_modal')
+@include('serial_numbers.partials.serial_entry_modal')
 @endsection
 
 @section('javascript')

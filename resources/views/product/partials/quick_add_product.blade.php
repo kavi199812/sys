@@ -163,6 +163,14 @@
             </label>@show_tooltip(__('lang_v1.tooltip_sr_no'))
           </div>
         </div>
+        <div class="col-sm-4">
+          <div class="checkbox">
+          <br>
+            <label>
+              {!! Form::checkbox('enable_serial_number', 1, false, ['class' => 'input-icheck', 'id' => 'enable_serial_number']); !!} <strong>@lang('lang_v1.enable_serial_number')</strong>
+            </label>@show_tooltip(__('lang_v1.tooltip_enable_serial_number'))
+          </div>
+        </div>
         <div class="clearfix"></div>
         @php
         $custom_labels = json_decode(session('business.custom_labels'), true);

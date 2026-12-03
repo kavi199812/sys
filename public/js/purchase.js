@@ -934,7 +934,123 @@ function update_table_total() {
 
     $('#total_subtotal').text(__currency_trans_from_en(total_subtotal, true, true));
     __write_number($('input#total_subtotal_input'), total_subtotal, true);
+
+    update_cost_allocation_preview();
 }
+
+function update_cost_allocation_preview() {
+    var rows = $('#purchase_entry_table tbody tr');
+    var hasFree = false;
+    rows.each(function() {
+        if ($(this).find('.is_free_item_checkbox').is(':checked')) {
+            hasFree = true;
+        }
+    });
+
+    if (!hasFree) {
+        rows.find('.allocated_cost_preview').addClass('hide');
+        $('#cost_allocation_summary_box').addClass('hide');
+        return;
+    }
+
+    var actualTotal = 0;
+    var totalRefValue = 0;
+    var items = [];
+
+    rows.each(function() {
+        var row = $(this);
+        var qty = __read_number(row.find('.purchase_quantity'), true) || 0;
+        var isFree = row.find('.is_free_item_checkbox').is(':checked');
+        var unitInc = __read_number(row.find('.purchase_unit_cost_after_tax'), true) || 0;
+        var refUnit = isFree
+            ? (__read_number(row.find('.free_reference_unit_cost'), true) || 0)
+            : unitInc;
+
+        if (!isFree) {
+            actualTotal += unitInc * qty;
+        }
+        var refLineTotal = Math.max(0, refUnit) * qty;
+        totalRefValue += refLineTotal;
+
+        items.push({
+            row: row,
+            qty: qty,
+            refLineTotal: refLineTotal,
+            allocLineTotal: 0
+        });
+    });
+
+    var sumAlloc = 0;
+    var largestIdx = -1;
+    var largestRef = -1;
+    for (var i = 0; i < items.length; i++) {
+        if (items[i].refLineTotal > largestRef) {
+            largestRef = items[i].refLineTotal;
+            largestIdx = i;
+        }
+        if (actualTotal > 0 && totalRefValue > 0) {
+            var alloc = Math.round((actualTotal * (items[i].refLineTotal / totalRefValue)) * 10000) / 10000;
+            items[i].allocLineTotal = alloc;
+            sumAlloc += alloc;
+        }
+    }
+
+    if (actualTotal > 0 && totalRefValue > 0 && largestIdx >= 0) {
+        var diff = Math.round((actualTotal - sumAlloc) * 10000) / 10000;
+        items[largestIdx].allocLineTotal = Math.round((items[largestIdx].allocLineTotal + diff) * 10000) / 10000;
+    }
+
+    for (var j = 0; j < items.length; j++) {
+        var item = items[j];
+        var effUnit = item.qty > 0 ? (item.allocLineTotal / item.qty) : 0;
+        item.row.find('.allocated_cost_preview').removeClass('hide');
+        item.row.find('.eff_unit_cost_val').text(__currency_trans_from_en(effUnit, true, true));
+    }
+
+    var ratio = totalRefValue > 0 ? (actualTotal / totalRefValue) : 0;
+    $('#ca_paid_total').text(__currency_trans_from_en(actualTotal, true, true));
+    $('#ca_ref_total').text(__currency_trans_from_en(totalRefValue, true, true));
+    $('#ca_ratio').text(ratio.toFixed(4));
+    $('#cost_allocation_summary_box').removeClass('hide');
+}
+
+$(document).on('change', '.is_free_item_checkbox', function() {
+    var row = $(this).closest('tr');
+    var isFree = $(this).is(':checked');
+    var priceInputs = row.find('.purchase_unit_cost_without_discount, .inline_discounts, .purchase_unit_cost, .purchase_unit_cost_after_tax');
+
+    if (isFree) {
+        priceInputs.each(function() {
+            $(this).data('prev-val', $(this).val());
+        });
+        __write_number(row.find('.purchase_unit_cost_without_discount'), 0, true);
+        __write_number(row.find('.inline_discounts'), 0, true);
+        __write_number(row.find('.purchase_unit_cost'), 0, true);
+        __write_number(row.find('.purchase_unit_cost_after_tax'), 0, true);
+        priceInputs.prop('readonly', true);
+        row.find('.free_ref_cost_wrapper').removeClass('hide');
+    } else {
+        priceInputs.prop('readonly', false);
+        priceInputs.each(function() {
+            var prev = $(this).data('prev-val');
+            if (typeof prev !== 'undefined') {
+                $(this).val(prev);
+            }
+        });
+        if (__read_number(row.find('.purchase_unit_cost_without_discount'), true) === 0) {
+            var exchange_rate = parseFloat($('input#exchange_rate').val()) || 1;
+            var baseCost = parseFloat(row.find('input.base_unit_cost').val()) || 0;
+            __write_number(row.find('.purchase_unit_cost_without_discount'), baseCost / exchange_rate, true);
+        }
+        row.find('.free_ref_cost_wrapper').addClass('hide');
+    }
+
+    row.find('.purchase_unit_cost_without_discount').trigger('change');
+});
+
+$(document).on('change keyup', '.free_reference_unit_cost', function() {
+    update_cost_allocation_preview();
+});
 
 function update_grand_total() {
     var st_before_tax = __read_number($('input#st_before_tax_input'), true);
@@ -1080,6 +1196,42 @@ $(document).on('click', 'button#submit_purchase_form', function(e) {
             return false;
         } else {
             payment_row.find('.cash_denomination_error').addClass('hide');
+        }
+    }
+
+    // Validate serial numbers when purchase is marked as received (or status dropdown absent)
+    var purchaseStatus = $('#status').length ? $('#status').val() : 'received';
+    if (purchaseStatus === 'received') {
+        var serialError = null;
+        $('#purchase_entry_table tbody tr').each(function() {
+            var row = $(this);
+            var btn = row.find('.open_serial_entry_modal');
+            if (!btn.length) return;
+
+            var productName = btn.data('product-name') || 'Product';
+            var qty = __read_number(row.find('.purchase_quantity'), true) || 0;
+            var mult = parseFloat(row.find('select.sub_unit option:selected').data('multiplier')) || 1;
+            qty = qty * mult;
+            if (qty <= 0 || Math.abs(qty - Math.round(qty)) > 0.0001) {
+                serialError = productName + ': Serial-tracked items require a positive whole-number quantity.';
+                return false;
+            }
+
+            var rawSerials = row.find('.serial_numbers_input').val() || '';
+            var list = rawSerials
+                .split(/[\r\n,;]+/)
+                .map(function(s) { return s.trim(); })
+                .filter(function(s) { return s.length > 0; });
+
+            if (list.length !== Math.round(qty)) {
+                serialError = productName + ': Please enter ' + Math.round(qty) + ' serial number(s) (entered ' + list.length + ').';
+                return false;
+            }
+        });
+
+        if (serialError) {
+            toastr.error(serialError);
+            return false;
         }
     }
 

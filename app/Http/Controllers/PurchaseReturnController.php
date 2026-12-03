@@ -4,9 +4,12 @@ namespace App\Http\Controllers;
 
 use App\AccountTransaction;
 use App\BusinessLocation;
+use App\ProductSerialNumber;
 use App\PurchaseLine;
+use App\SerialNumberHistory;
 use App\Transaction;
 use App\Utils\ProductUtil;
+use App\Utils\SerialNumberUtil;
 use App\Utils\TransactionUtil;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -201,7 +204,7 @@ class PurchaseReturnController extends Controller
 
         $purchase = Transaction::where('business_id', $business_id)
                         ->where('type', 'purchase')
-                        ->with(['purchase_lines', 'contact', 'tax', 'return_parent', 'purchase_lines.sub_unit', 'purchase_lines.product', 'purchase_lines.product.unit'])
+                        ->with(['purchase_lines', 'contact', 'tax', 'return_parent', 'purchase_lines.sub_unit', 'purchase_lines.product', 'purchase_lines.product.unit', 'purchase_lines.serial_numbers'])
                         ->find($id);
 
         foreach ($purchase->purchase_lines as $key => $value) {
@@ -238,10 +241,12 @@ class PurchaseReturnController extends Controller
 
             $purchase = Transaction::where('business_id', $business_id)
                         ->where('type', 'purchase')
-                        ->with(['purchase_lines', 'purchase_lines.sub_unit'])
+                        ->with(['purchase_lines', 'purchase_lines.sub_unit', 'purchase_lines.product'])
                         ->findOrFail($request->input('transaction_id'));
 
             $return_quantities = $request->input('returns');
+            $return_serials = $request->input('return_serial_numbers', []);
+            $pending_serial_returns = [];
             $return_total = 0;
 
             DB::beginTransaction();
@@ -270,6 +275,14 @@ class PurchaseReturnController extends Controller
                         $purchase_line->quantity_returned,
                         $old_return_qty
                     );
+                }
+
+                if ($purchase_line->product && $purchase_line->product->enable_serial_number == 1 && $return_quantity > 0 && $old_return_qty != $return_quantity) {
+                    $pending_serial_returns[] = [
+                        'line' => $purchase_line,
+                        'qty' => (float) ($return_quantity - $old_return_qty),
+                        'serials' => $return_serials[$purchase_line->id] ?? [],
+                    ];
                 }
             }
             $return_total_inc_tax = $return_total + $request->input('tax_amount');
@@ -313,6 +326,16 @@ class PurchaseReturnController extends Controller
                 $this->transactionUtil->activityLog($return_transaction, 'added');
             }
 
+            if (! empty($pending_serial_returns)) {
+                $serialUtil = new SerialNumberUtil();
+                $user_id = request()->session()->get('user.id');
+                foreach ($pending_serial_returns as $psr) {
+                    if ($psr['qty'] > 0) {
+                        $serialUtil->returnPurchaseSerials($return_transaction, $psr['line'], $psr['serials'], $psr['qty'], $user_id);
+                    }
+                }
+            }
+
             //update payment status
             $this->transactionUtil->updatePaymentStatus($return_transaction->id, $return_transaction->final_total);
 
@@ -326,7 +349,7 @@ class PurchaseReturnController extends Controller
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
 
             $output = ['success' => 0,
-                'msg' => __('messages.something_went_wrong'),
+                'msg' => $e instanceof \InvalidArgumentException ? $e->getMessage() : __('messages.something_went_wrong'),
             ];
         }
 
@@ -432,6 +455,28 @@ class PurchaseReturnController extends Controller
                         $purchase_line->quantity_returned = 0;
                         $purchase_line->save();
                     }
+                }
+
+                //Restore returned serial numbers back to in_stock
+                $returned_serials = ProductSerialNumber::where('return_transaction_id', $purchase_return->id)
+                    ->where('status', ProductSerialNumber::STATUS_RETURNED_TO_SUPPLIER)
+                    ->get();
+                foreach ($returned_serials as $rs) {
+                    $rs->status = ProductSerialNumber::STATUS_IN_STOCK;
+                    $rs->return_transaction_id = null;
+                    $rs->save();
+
+                    SerialNumberHistory::create([
+                        'business_id' => $business_id,
+                        'serial_number_id' => $rs->id,
+                        'action' => 'purchase_return_deleted',
+                        'transaction_id' => $purchase_return->id,
+                        'from_location_id' => $rs->location_id,
+                        'to_location_id' => $rs->location_id,
+                        'from_status' => ProductSerialNumber::STATUS_RETURNED_TO_SUPPLIER,
+                        'to_status' => ProductSerialNumber::STATUS_IN_STOCK,
+                        'created_by' => request()->session()->get('user.id'),
+                    ]);
                 }
 
                 //Delete Transaction

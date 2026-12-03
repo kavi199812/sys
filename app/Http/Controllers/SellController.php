@@ -10,6 +10,7 @@ use App\CustomerGroup;
 use App\InvoiceScheme;
 use App\Media;
 use App\Product;
+use App\ProductSerialNumber;
 use App\SellingPriceGroup;
 use App\TaxRate;
 use App\Transaction;
@@ -968,6 +969,7 @@ class SellController extends Controller
                             'variations.sub_sku',
                             'p.barcode_type',
                             'p.enable_sr_no',
+                            'p.enable_serial_number',
                             'variations.id as variation_id',
                             'units.short_name as unit',
                             'units.allow_decimal as unit_allow_decimal',
@@ -1011,6 +1013,10 @@ class SellController extends Controller
                     }
 
                     $sell_details[$key]->formatted_qty_available = $this->productUtil->num_f($value->qty_available, false, null, true);
+                    $sell_details[$key]->sold_serial_numbers = ProductSerialNumber::where('sell_line_id', $value->id)
+                        ->orderBy('id', 'asc')
+                        ->pluck('serial_number')
+                        ->all();
                     $lot_numbers = [];
                     if (request()->session()->get('business.enable_lot_number') == 1) {
                         $lot_number_obj = $this->transactionUtil->getLotNumbersFromVariation($value->variation_id, $business_id, $location_id);

@@ -13,8 +13,10 @@ use App\TaxRate;
 use App\Transaction;
 use App\User;
 use App\Utils\BusinessUtil;
+use App\Utils\CostAllocationUtil;
 use App\Utils\ModuleUtil;
 use App\Utils\ProductUtil;
+use App\Utils\SerialNumberUtil;
 use App\Utils\TransactionUtil;
 use App\Variation;
 use Excel;
@@ -401,6 +403,8 @@ class PurchaseController extends Controller
 
             $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, $enable_product_editing);
 
+            (new CostAllocationUtil())->applyToTransaction($transaction);
+
             //Add Purchase payments
             $this->transactionUtil->createOrUpdatePaymentLines($transaction, $request->input('payment'));
 
@@ -461,6 +465,7 @@ class PurchaseController extends Controller
                                     'purchase_lines.variations',
                                     'purchase_lines.variations.product_variation',
                                     'purchase_lines.sub_unit',
+                                    'purchase_lines.serial_numbers',
                                     'location',
                                     'payment_lines',
                                     'tax'
@@ -563,7 +568,8 @@ class PurchaseController extends Controller
                         'purchase_lines.variations.product_variation',
                         'location',
                         'purchase_lines.sub_unit',
-                        'purchase_lines.purchase_order_line'
+                        'purchase_lines.purchase_order_line',
+                        'purchase_lines.serial_numbers'
                     )
                     ->first();
 
@@ -735,6 +741,8 @@ class PurchaseController extends Controller
 
             $delete_purchase_lines = $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, $enable_product_editing, $before_status);
 
+            (new CostAllocationUtil())->applyToTransaction($transaction);
+
             //Update mapping of purchase & Sell.
             $this->transactionUtil->adjustMappingPurchaseSellAfterEditingPurchase($before_status, $transaction, $delete_purchase_lines);
 
@@ -835,6 +843,7 @@ class PurchaseController extends Controller
                             $purchase_line->quantity
                         );
                     }
+                    (new SerialNumberUtil())->deletePurchaseLinesSerials($delete_purchase_line_ids, (int) $transaction->location_id);
                     PurchaseLine::where('transaction_id', $transaction->id)
                                 ->whereIn('id', $delete_purchase_line_ids)
                                 ->delete();
@@ -1384,7 +1393,7 @@ class PurchaseController extends Controller
 
             $transaction = Transaction::where('business_id', $business_id)
                                 ->where('type', 'purchase')
-                                ->with(['purchase_lines'])
+                                ->with(['purchase_lines', 'purchase_lines.product'])
                                 ->findOrFail($request->input('purchase_id'));
 
             $before_status = $transaction->status;
@@ -1392,6 +1401,19 @@ class PurchaseController extends Controller
             $update_data['status'] = $request->input('status');
 
             DB::beginTransaction();
+
+            $serialUtil = new SerialNumberUtil();
+            if ($before_status === 'received' && $update_data['status'] !== 'received') {
+                $serialUtil->deletePurchaseLinesSerials($transaction->purchase_lines->pluck('id'), (int) $transaction->location_id);
+            } elseif ($before_status !== 'received' && $update_data['status'] === 'received') {
+                foreach ($transaction->purchase_lines as $pl) {
+                    if ($pl->product && $pl->product->enable_serial_number == 1) {
+                        throw new \InvalidArgumentException(
+                            "'{$pl->product->name}' requires serial numbers. Please edit the purchase and enter serial numbers before marking as Received."
+                        );
+                    }
+                }
+            }
 
             //update transaction
             $transaction->update($update_data);

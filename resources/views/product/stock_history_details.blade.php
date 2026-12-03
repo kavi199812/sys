@@ -76,6 +76,23 @@
 			</tr>
 		</table>
 	</div>
+	@if(!empty($is_serial_tracked))
+		<div class="col-md-12" style="margin-top: 8px;">
+			<strong><i class="fa fa-barcode"></i> @lang('lang_v1.serial_numbers') (In Stock: {{ $in_stock_serials->count() }}):</strong>
+			<div style="margin-top: 6px;">
+				@forelse($in_stock_serials as $sn)
+					<a href="{{ action([\App\Http\Controllers\SerialNumberController::class, 'show'], [$sn->id]) }}"
+					   target="_blank"
+					   class="label label-success"
+					   style="display: inline-block; margin: 2px 3px 2px 0; font-size: 12px; padding: 4px 7px;">
+						{{ $sn->serial_number }}
+					</a>
+				@empty
+					<span class="text-muted small">No in-stock serial numbers at this location.</span>
+				@endforelse
+			</div>
+		</div>
+	@endif
 </div>
 <div class="row">
 	<div class="col-md-12">
@@ -95,6 +112,9 @@
 				<th>@lang('lang_v1.date')</th>
 				<th>@lang('purchase.ref_no')</th>
 				<th>@lang('lang_v1.customer_supplier_info')</th>
+				@if(!empty($is_serial_tracked))
+					<th>@lang('lang_v1.serial_numbers')</th>
+				@endif
 			</tr>
 			</thead>
 			<tbody>
@@ -152,9 +172,24 @@
 						 - {{$history['supplier_business_name']}}
 						@endif
 					</td>
+					@if(!empty($is_serial_tracked))
+						<td>
+							@if(!empty($history['serial_numbers']))
+								@foreach($history['serial_numbers'] as $sn)
+									<a href="{{ action([\App\Http\Controllers\SerialNumberController::class, 'show'], [$sn['id']]) }}"
+									   target="_blank"
+									   title="Status: {{ ucfirst(str_replace('_', ' ', $sn['status'])) }}"
+									   class="label {{ $sn['status'] === 'in_stock' ? 'label-success' : ($sn['status'] === 'sold' ? 'label-primary' : 'label-default') }}"
+									   style="display: inline-block; margin: 1px 2px;">{{ $sn['serial_number'] }}</a>@if(!$loop->last)<span class="hide">, </span>@endif
+								@endforeach
+							@else
+								<span class="text-muted">--</span>
+							@endif
+						</td>
+					@endif
 				</tr>
 			@empty
-				<tr><td colspan="5" class="text-center">
+				<tr><td colspan="{{ !empty($is_serial_tracked) ? 6 : 5 }}" class="text-center">
 					@lang('lang_v1.no_stock_history_found')
 				</td></tr>
 			@endforelse

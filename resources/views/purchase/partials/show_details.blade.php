@@ -182,6 +182,21 @@
                   - {{ $purchase_line->variations->product_variation->name}}
                   - {{ $purchase_line->variations->name}}
                  @endif
+                 @if(!empty($purchase_line->is_free))
+                   <br><span class="label label-success">@lang('lang_v1.free_item')</span>
+                   <small class="text-muted">(@lang('lang_v1.reference_unit_cost'): <span class="display_currency" data-currency_symbol="true">{{ $purchase_line->reference_unit_cost }}</span>)</small>
+                 @endif
+                 @if(!empty($purchase->cost_allocation_applied) && $purchase_line->allocated_unit_cost !== null)
+                   <br><small class="text-info">
+                     @if(empty($purchase_line->is_free))
+                       Original: <span class="display_currency" data-currency_symbol="true">{{ $purchase_line->original_purchase_price_inc_tax }}</span> |
+                     @endif
+                     @lang('lang_v1.effective_unit_cost'): <span class="display_currency" data-currency_symbol="true">{{ $purchase_line->allocated_unit_cost }}</span>
+                   </small>
+                 @endif
+                 @if($purchase_line->serial_numbers && $purchase_line->serial_numbers->isNotEmpty())
+                   <br><small class="text-muted"><strong>@lang('lang_v1.serial_numbers'):</strong> {{ $purchase_line->serial_numbers->pluck('serial_number')->implode(', ') }}</small>
+                 @endif
               </td>
               <td>
                  @if( $purchase_line->product->type == 'variable')
@@ -245,6 +260,15 @@
       </div>
     </div>
   </div>
+  @if(!empty($purchase->cost_allocation_applied) && !empty($purchase->cost_allocation_meta))
+    @php $ca_meta = $purchase->cost_allocation_meta; @endphp
+    <div class="alert alert-info" style="margin-top: 10px;">
+      <strong>@lang('lang_v1.cost_allocation_applied'):</strong>
+      Paid Purchase Total: <span class="display_currency" data-currency_symbol="true">{{ $ca_meta['actual_purchase_total_inc_tax'] ?? 0 }}</span> |
+      Total Reference Value: <span class="display_currency" data-currency_symbol="true">{{ $ca_meta['total_reference_value'] ?? 0 }}</span> |
+      Allocation Ratio: <strong>{{ number_format((float)($ca_meta['allocation_ratio'] ?? 1), 6) }}</strong>
+    </div>
+  @endif
   <br>
   <div class="row">
     @if(!empty($purchase->type == 'purchase'))

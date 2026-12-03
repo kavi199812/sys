@@ -499,6 +499,7 @@ class ProductUtil extends Util
             'p.tax as tax_id',
             'p.enable_stock',
             'p.enable_sr_no',
+            'p.enable_serial_number',
             'p.type as product_type',
             'p.name as product_actual_name',
             'p.warranty_id',
@@ -1202,6 +1203,8 @@ class ProductUtil extends Util
     {
         $updated_purchase_lines = [];
         $updated_purchase_line_ids = [0];
+        $serial_inputs_by_object = [];
+        $serialUtil = new SerialNumberUtil();
         $exchange_rate = ! empty($transaction->exchange_rate) ? $transaction->exchange_rate : 1;
 
         foreach ($input_data as $data) {
@@ -1237,12 +1240,36 @@ class ProductUtil extends Util
                 }
             }
 
+            $is_free = ($transaction->type == 'purchase' && ! empty($data['is_free'])) ? 1 : 0;
+
             $purchase_line->quantity = $new_quantity;
-            $purchase_line->pp_without_discount = ($this->num_uf($data['pp_without_discount'], $currency_details) * $exchange_rate) / $multiplier;
-            $purchase_line->discount_percent = $this->num_uf($data['discount_percent'], $currency_details);
-            $purchase_line->purchase_price = ($this->num_uf($data['purchase_price'], $currency_details) * $exchange_rate) / $multiplier;
-            $purchase_line->purchase_price_inc_tax = ($this->num_uf($data['purchase_price_inc_tax'], $currency_details) * $exchange_rate) / $multiplier;
-            $purchase_line->item_tax = ($this->num_uf($data['item_tax'], $currency_details) * $exchange_rate) / $multiplier;
+            if ($is_free) {
+                $ref_cost = isset($data['reference_unit_cost']) && $data['reference_unit_cost'] !== ''
+                    ? ($this->num_uf($data['reference_unit_cost'], $currency_details) * $exchange_rate) / $multiplier
+                    : 0;
+                $purchase_line->is_free = 1;
+                $purchase_line->reference_unit_cost = $ref_cost;
+                $purchase_line->pp_without_discount = 0;
+                $purchase_line->discount_percent = 0;
+                $purchase_line->purchase_price = 0;
+                $purchase_line->purchase_price_inc_tax = 0;
+                $purchase_line->item_tax = 0;
+                $purchase_line->original_pp_without_discount = 0;
+                $purchase_line->original_purchase_price = 0;
+                $purchase_line->original_purchase_price_inc_tax = 0;
+            } else {
+                $purchase_line->is_free = 0;
+                $purchase_line->reference_unit_cost = null;
+                $purchase_line->pp_without_discount = ($this->num_uf($data['pp_without_discount'], $currency_details) * $exchange_rate) / $multiplier;
+                $purchase_line->discount_percent = $this->num_uf($data['discount_percent'], $currency_details);
+                $purchase_line->purchase_price = ($this->num_uf($data['purchase_price'], $currency_details) * $exchange_rate) / $multiplier;
+                $purchase_line->purchase_price_inc_tax = ($this->num_uf($data['purchase_price_inc_tax'], $currency_details) * $exchange_rate) / $multiplier;
+                $purchase_line->item_tax = ($this->num_uf($data['item_tax'], $currency_details) * $exchange_rate) / $multiplier;
+                $purchase_line->original_pp_without_discount = $purchase_line->pp_without_discount;
+                $purchase_line->original_purchase_price = $purchase_line->purchase_price;
+                $purchase_line->original_purchase_price_inc_tax = $purchase_line->purchase_price_inc_tax;
+            }
+
             $purchase_line->tax_id = $data['purchase_line_tax_id'];
             $purchase_line->lot_number = ! empty($data['lot_number']) ? $data['lot_number'] : null;
             $purchase_line->mfg_date = ! empty($data['mfg_date']) ? $this->uf_date($data['mfg_date']) : null;
@@ -1256,9 +1283,10 @@ class ProductUtil extends Util
             }
 
             $updated_purchase_lines[] = $purchase_line;
+            $serial_inputs_by_object[spl_object_id($purchase_line)] = $serialUtil->parseSerialInput($data['serial_numbers'] ?? []);
 
-            //Edit product price
-            if ($enable_product_editing == 1 && $transaction->type == 'purchase') {
+            //Edit product price (skip for free promotional lines so normal reference purchase cost is preserved)
+            if ($enable_product_editing == 1 && $transaction->type == 'purchase' && ! $is_free) {
                 if (isset($data['default_sell_price'])) {
                     $variation_data['sell_price_inc_tax'] = ($this->num_uf($data['default_sell_price'], $currency_details)) / $multiplier;
                 }
@@ -1317,6 +1345,10 @@ class ProductUtil extends Util
                         ->update(['purchase_order_line_id' => null]);
                 }
 
+                if ($transaction->type == 'purchase') {
+                    $serialUtil->deletePurchaseLinesSerials($delete_purchase_line_ids, (int) $transaction->location_id);
+                }
+
                 //Delete deleted purchase lines
                 PurchaseLine::where('transaction_id', $transaction->id)
                         ->whereIn('id', $delete_purchase_line_ids)
@@ -1327,6 +1359,16 @@ class ProductUtil extends Util
         //update purchase lines
         if (! empty($updated_purchase_lines)) {
             $transaction->purchase_lines()->saveMany($updated_purchase_lines);
+
+            if ($transaction->type == 'purchase') {
+                foreach ($updated_purchase_lines as $saved_line) {
+                    $saved_line->loadMissing('product');
+                    if ($saved_line->product && $saved_line->product->enable_serial_number == 1) {
+                        $raw_serials = $serial_inputs_by_object[spl_object_id($saved_line)] ?? [];
+                        $serialUtil->syncPurchaseLineSerials($transaction, $saved_line, $raw_serials, auth()->id());
+                    }
+                }
+            }
         }
 
         return $delete_purchase_lines;
@@ -1402,6 +1444,19 @@ class ProductUtil extends Util
             $purchase_line->quantity_returned = $purchase_line->quantity_returned / $multiplier;
             $purchase_line->quantity_sold = $purchase_line->quantity_sold / $multiplier;
             $purchase_line->quantity_adjusted = $purchase_line->quantity_adjusted / $multiplier;
+
+            if ($purchase_line->reference_unit_cost !== null) {
+                $purchase_line->reference_unit_cost = $purchase_line->reference_unit_cost * $multiplier;
+            }
+            if ($purchase_line->original_pp_without_discount !== null) {
+                $purchase_line->original_pp_without_discount = $purchase_line->original_pp_without_discount * $multiplier;
+            }
+            if ($purchase_line->original_purchase_price !== null) {
+                $purchase_line->original_purchase_price = $purchase_line->original_purchase_price * $multiplier;
+            }
+            if ($purchase_line->original_purchase_price_inc_tax !== null) {
+                $purchase_line->original_purchase_price_inc_tax = $purchase_line->original_purchase_price_inc_tax * $multiplier;
+            }
         }
 
         //SubUnits

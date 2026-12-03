@@ -9,6 +9,17 @@
         {{$product->product_name}}
         <br/>
         {{$product->sub_sku}}
+        @if(!empty($product->enable_serial_number))
+            @php
+                $st_qty = !empty($product->quantity_ordered) ? (int) round($product->quantity_ordered) : 1;
+            @endphp
+            <div style="margin-top: 4px;">
+                <input type="hidden" class="sell_serial_numbers_input" name="products[{{$row_index}}][serial_numbers]" value="">
+                <button type="button" class="btn btn-xs btn-warning open_sell_serial_modal" data-variation-id="{{ $product->variation_id }}" data-product-name="{{ $product->product_name }}">
+                    <i class="fa fa-barcode"></i> Serials (<span class="sell_serial_count_text">0 / {{ $st_qty }}</span>)
+                </button>
+            </div>
+        @endif
 
             @if( session()->get('business.enable_lot_number') == 1 || session()->get('business.enable_product_expiry') == 1)
             @php

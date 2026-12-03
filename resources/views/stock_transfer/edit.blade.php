@@ -149,6 +149,7 @@
 <!--box end-->
 	{!! Form::close() !!}
 </section>
+@include('serial_numbers.partials.serial_select_modal')
 @stop
 @section('javascript')
 	<script src="{{ asset('js/stock_transfer.js?v=' . $asset_v) }}"></script>

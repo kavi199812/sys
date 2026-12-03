@@ -68,6 +68,20 @@
 		@if(!empty($purchase_line_id))
 			{!! Form::hidden('stocks[' . $key . '][' . $variation->id . '][' . $sub_key . '][purchase_line_id]', $purchase_line_id); !!}
 		@endif
+		@if($product->enable_serial_number == 1)
+			@php
+				$os_serials = $var['serial_numbers'] ?? [];
+				$os_serial_count = count($os_serials);
+				$os_qty_int = (int) round($qty);
+				$os_btn_class = ($os_qty_int > 0 && $os_serial_count === $os_qty_int) ? 'btn-success' : 'btn-warning';
+			@endphp
+			<div style="margin-top: 5px;">
+				<input type="hidden" class="serial_numbers_input" name="stocks[{{$key}}][{{$variation->id}}][{{$sub_key}}][serial_numbers]" value="{{ implode("\n", $os_serials) }}">
+				<button type="button" class="btn btn-xs {{ $os_btn_class }} open_serial_entry_modal" data-product-name="{{ $product->name }}">
+					<i class="fa fa-barcode"></i> Serials (<span class="serial_count_text">{{ $os_serial_count }} / {{ $os_qty_int }}</span>)
+				</button>
+			</div>
+		@endif
 	</td>
 	<td>
 		<div class="input-group">
@@ -115,6 +129,14 @@
 				data-row-html='<tr>
 					<td>
 						{{ $product->name }} @if( $product->type == "variable" ) (<b>{{ $variation->product_variation->name }}</b> : {{ $variation->name }}) @endif
+						@if($product->enable_serial_number == 1)
+							<div style="margin-top: 5px;">
+								<input type="hidden" class="serial_numbers_input" name="stocks[{{$key}}][{{$variation->id}}][__subkey__][serial_numbers]" value="">
+								<button type="button" class="btn btn-xs btn-warning open_serial_entry_modal" data-product-name="{{ $product->name }}">
+									<i class="fa fa-barcode"></i> Serials (<span class="serial_count_text">0 / 0</span>)
+								</button>
+							</div>
+						@endif
 					</td>
 					<td>
 					<div class="input-group">

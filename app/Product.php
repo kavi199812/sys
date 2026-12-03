@@ -222,4 +222,9 @@ class Product extends Model
     {
         return $this->hasMany(\App\ProductRack::class);
     }
+
+    public function serial_numbers()
+    {
+        return $this->hasMany(\App\ProductSerialNumber::class, 'product_id');
+    }
 }

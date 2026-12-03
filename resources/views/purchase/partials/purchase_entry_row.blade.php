@@ -11,6 +11,38 @@
                 <br>
                 <small class="text-muted" style="white-space: nowrap;">@lang('report.current_stock'): @if(!empty($variation->variation_location_details->first())) {{@num_format($variation->variation_location_details->first()->qty_available)}} @else 0 @endif {{ $product->unit->short_name }}</small>
             @endif
+            @if(empty($is_purchase_order))
+                @if($product->enable_serial_number == 1)
+                    <div style="margin-top: 5px;">
+                        <input type="hidden" class="serial_numbers_input" name="purchases[{{$row_count}}][serial_numbers]" value="">
+                        <button type="button" class="btn btn-xs btn-warning open_serial_entry_modal" data-product-name="{{ $product->name }} ({{ $variation->sub_sku }})">
+                            <i class="fa fa-barcode"></i> Serials (<span class="serial_count_text">0 / 1</span>)
+                        </button>
+                    </div>
+                @endif
+                <div style="margin-top: 5px; text-align: left;">
+                    <label class="checkbox-inline" style="font-size: 12px; font-weight: 600;">
+                        <input type="checkbox" class="is_free_item_checkbox" name="purchases[{{$row_count}}][is_free]" value="1">
+                        @lang('lang_v1.free_item')
+                    </label>
+                    <div class="free_ref_cost_wrapper hide" style="margin-top: 4px;">
+                        <small class="text-muted">@lang('lang_v1.reference_unit_cost'):</small>
+                        @php
+                            $currency_precision = session('business.currency_precision', 2);
+                            $default_ref_cost = $variation->dpp_inc_tax > 0 ? $variation->dpp_inc_tax : $variation->default_purchase_price;
+                        @endphp
+                        <input type="text"
+                            name="purchases[{{$row_count}}][reference_unit_cost]"
+                            value="{{ number_format($default_ref_cost, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator) }}"
+                            data-default-ref="{{ $default_ref_cost }}"
+                            class="form-control input-sm input_number free_reference_unit_cost"
+                            style="width: 110px;">
+                    </div>
+                    <div class="allocated_cost_preview hide" style="margin-top: 3px;">
+                        <span class="label label-info">@lang('lang_v1.effective_unit_cost'): <span class="eff_unit_cost_val">0.00</span></span>
+                    </div>
+                </div>
+            @endif
             
         </td>
         <td>

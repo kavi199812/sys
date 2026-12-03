@@ -13,6 +13,15 @@ class PurchaseLine extends Model
      */
     protected $guarded = ['id'];
 
+    protected $casts = [
+        'is_free' => 'boolean',
+    ];
+
+    public function serial_numbers()
+    {
+        return $this->hasMany(\App\ProductSerialNumber::class, 'purchase_line_id');
+    }
+
     public function transaction()
     {
         return $this->belongsTo(\App\Transaction::class);

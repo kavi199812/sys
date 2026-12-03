@@ -16,3 +16,4 @@
 	 {!! Form::close() !!}
 	</div>
 </div>
+@include('serial_numbers.partials.serial_entry_modal')

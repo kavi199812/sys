@@ -50,6 +50,45 @@
                 @if( $purchase_line->product->type == 'variable') 
                     <br/>(<b>{{ $purchase_line->variations->product_variation->name}}</b> : {{ $purchase_line->variations->name}})
                 @endif
+                @if(empty($is_purchase_order))
+                    @if($purchase_line->product->enable_serial_number == 1)
+                        @php
+                            $existing_serials = $purchase_line->serial_numbers->pluck('serial_number')->all();
+                            $serials_count = count($existing_serials);
+                            $qty_int = (int) round($purchase_line->quantity);
+                            $serial_btn_class = ($qty_int > 0 && $serials_count === $qty_int) ? 'btn-success' : 'btn-warning';
+                        @endphp
+                        <div style="margin-top: 5px;">
+                            <input type="hidden" class="serial_numbers_input" name="purchases[{{$loop->index}}][serial_numbers]" value="{{ implode("\n", $existing_serials) }}">
+                            <button type="button" class="btn btn-xs {{ $serial_btn_class }} open_serial_entry_modal" data-product-name="{{ $purchase_line->product->name }} ({{ $purchase_line->variations->sub_sku }})">
+                                <i class="fa fa-barcode"></i> Serials (<span class="serial_count_text">{{ $serials_count }} / {{ $qty_int }}</span>)
+                            </button>
+                        </div>
+                    @endif
+                    @php
+                        $is_free_checked = !empty($purchase_line->is_free);
+                        $default_ref_cost = $purchase_line->variations->dpp_inc_tax > 0 ? $purchase_line->variations->dpp_inc_tax : $purchase_line->variations->default_purchase_price;
+                        $ref_cost_val = $purchase_line->reference_unit_cost !== null ? ($purchase_line->reference_unit_cost / $purchase->exchange_rate) : $default_ref_cost;
+                    @endphp
+                    <div style="margin-top: 5px; text-align: left;">
+                        <label class="checkbox-inline" style="font-size: 12px; font-weight: 600;">
+                            <input type="checkbox" class="is_free_item_checkbox" name="purchases[{{$loop->index}}][is_free]" value="1" @if($is_free_checked) checked @endif>
+                            @lang('lang_v1.free_item')
+                        </label>
+                        <div class="free_ref_cost_wrapper @if(!$is_free_checked) hide @endif" style="margin-top: 4px;">
+                            <small class="text-muted">@lang('lang_v1.reference_unit_cost'):</small>
+                            <input type="text"
+                                name="purchases[{{$loop->index}}][reference_unit_cost]"
+                                value="{{ number_format($ref_cost_val, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator) }}"
+                                data-default-ref="{{ $default_ref_cost }}"
+                                class="form-control input-sm input_number free_reference_unit_cost"
+                                style="width: 110px;">
+                        </div>
+                        <div class="allocated_cost_preview @if(!$purchase->cost_allocation_applied) hide @endif" style="margin-top: 3px;">
+                            <span class="label label-info">@lang('lang_v1.effective_unit_cost'): <span class="eff_unit_cost_val">{{ $purchase_line->allocated_unit_cost !== null ? number_format($purchase_line->allocated_unit_cost / $purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator) : '0.00' }}</span></span>
+                        </div>
+                    </div>
+                @endif
             </td>
 
             <td>
@@ -122,21 +161,29 @@
                     required>
                 @endif
             </td>
+            @php
+                $editable_pp_without_discount = $purchase_line->original_pp_without_discount !== null ? $purchase_line->original_pp_without_discount : $purchase_line->pp_without_discount;
+                $editable_purchase_price = $purchase_line->original_purchase_price !== null ? $purchase_line->original_purchase_price : $purchase_line->purchase_price;
+                $editable_purchase_price_inc_tax = $purchase_line->original_purchase_price_inc_tax !== null ? $purchase_line->original_purchase_price_inc_tax : $purchase_line->purchase_price_inc_tax;
+                $editable_discount_percent = !empty($purchase_line->is_free) ? 0 : $purchase_line->discount_percent;
+                $editable_item_tax = !empty($purchase_line->is_free) ? 0 : $purchase_line->item_tax;
+                $readonly_attr = !empty($purchase_line->is_free) ? ['readonly' => 'readonly'] : [];
+            @endphp
             <td>
-                {!! Form::text('purchases[' . $loop->index . '][pp_without_discount]', number_format($purchase_line->pp_without_discount/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input-sm purchase_unit_cost_without_discount input_number', 'required']); !!}
+                {!! Form::text('purchases[' . $loop->index . '][pp_without_discount]', number_format($editable_pp_without_discount/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), array_merge(['class' => 'form-control input-sm purchase_unit_cost_without_discount input_number', 'required'], $readonly_attr)); !!}
             </td>
             <td>
-                {!! Form::text('purchases[' . $loop->index . '][discount_percent]', number_format($purchase_line->discount_percent, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input-sm inline_discounts input_number', 'required']); !!} <b>%</b>
+                {!! Form::text('purchases[' . $loop->index . '][discount_percent]', number_format($editable_discount_percent, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), array_merge(['class' => 'form-control input-sm inline_discounts input_number', 'required'], $readonly_attr)); !!} <b>%</b>
             </td>
             <td>
                 {!! Form::text('purchases[' . $loop->index . '][purchase_price]', 
-                number_format($purchase_line->purchase_price/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input-sm purchase_unit_cost input_number', 'required']); !!}
+                number_format($editable_purchase_price/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), array_merge(['class' => 'form-control input-sm purchase_unit_cost input_number', 'required'], $readonly_attr)); !!}
             </td>
             <td class="{{$hide_tax}}">
                 <span class="row_subtotal_before_tax">
-                    {{number_format($purchase_line->quantity * $purchase_line->purchase_price/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}
+                    {{number_format($purchase_line->quantity * $editable_purchase_price/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}
                 </span>
-                <input type="hidden" class="row_subtotal_before_tax_hidden" value="{{number_format($purchase_line->quantity * $purchase_line->purchase_price/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}">
+                <input type="hidden" class="row_subtotal_before_tax_hidden" value="{{number_format($purchase_line->quantity * $editable_purchase_price/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}">
             </td>
 
             <td class="{{$hide_tax}}">
@@ -149,19 +196,19 @@
                         @endforeach
                     </select>
                     <span class="input-group-addon purchase_product_unit_tax_text">
-                        {{number_format($purchase_line->item_tax/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}
+                        {{number_format($editable_item_tax/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}
                     </span>
-                    {!! Form::hidden('purchases[' . $loop->index . '][item_tax]', number_format($purchase_line->item_tax/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'purchase_product_unit_tax']); !!}
+                    {!! Form::hidden('purchases[' . $loop->index . '][item_tax]', number_format($editable_item_tax/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'purchase_product_unit_tax']); !!}
                 </div>
             </td>
             <td class="{{$hide_tax}}">
-                {!! Form::text('purchases[' . $loop->index . '][purchase_price_inc_tax]', number_format($purchase_line->purchase_price_inc_tax/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input-sm purchase_unit_cost_after_tax input_number', 'required']); !!}
+                {!! Form::text('purchases[' . $loop->index . '][purchase_price_inc_tax]', number_format($editable_purchase_price_inc_tax/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), array_merge(['class' => 'form-control input-sm purchase_unit_cost_after_tax input_number', 'required'], $readonly_attr)); !!}
             </td>
             <td>
                 <span class="row_subtotal_after_tax">
-                {{number_format($purchase_line->purchase_price_inc_tax * $purchase_line->quantity/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}
+                {{number_format($editable_purchase_price_inc_tax * $purchase_line->quantity/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}
                 </span>
-                <input type="hidden" class="row_subtotal_after_tax_hidden" value="{{number_format($purchase_line->purchase_price_inc_tax * $purchase_line->quantity/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}">
+                <input type="hidden" class="row_subtotal_after_tax_hidden" value="{{number_format($editable_purchase_price_inc_tax * $purchase_line->quantity/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)}}">
             </td>
 
             <td class="@if(!session('business.enable_editing_product_from_purchase') || !empty($is_purchase_order)) hide @endif">

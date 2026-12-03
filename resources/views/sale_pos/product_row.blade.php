@@ -118,6 +118,20 @@
 				--
 			@endif
 		</small>
+		@if(!empty($product->enable_serial_number) && empty($is_sales_order))
+			@php
+				$sell_serials = !empty($product->sold_serial_numbers) ? $product->sold_serial_numbers : [];
+				$sell_serial_count = count($sell_serials);
+				$sell_qty_val = !empty($product->quantity_ordered) ? (int) round($product->quantity_ordered) : (!empty($quantity) ? (int) round($quantity) : 1);
+				$sell_serial_btn_class = ($sell_qty_val > 0 && $sell_serial_count === $sell_qty_val) ? 'btn-success' : 'btn-warning';
+			@endphp
+			<div style="margin-top: 4px;">
+				<input type="hidden" class="sell_serial_numbers_input" name="products[{{$row_count}}][serial_numbers]" value="{{ implode("\n", $sell_serials) }}">
+				<button type="button" class="btn btn-xs {{ $sell_serial_btn_class }} open_sell_serial_modal" data-variation-id="{{ $product->variation_id }}" data-product-name="{{ $product->product_actual_name ?? $product->product_name }}">
+					<i class="fa fa-barcode"></i> Serials (<span class="sell_serial_count_text">{{ $sell_serial_count }} / {{ $sell_qty_val }}</span>)
+				</button>
+			</div>
+		@endif
 
 		<!-- Description modal end -->
 		@if(in_array('modifiers' , $enabled_modules))

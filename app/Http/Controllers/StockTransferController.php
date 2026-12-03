@@ -3,11 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\BusinessLocation;
+use App\Product;
+use App\ProductSerialNumber;
 use App\PurchaseLine;
+use App\SerialNumberHistory;
 use App\Transaction;
 use App\TransactionSellLinesPurchaseLines;
 use App\Utils\ModuleUtil;
 use App\Utils\ProductUtil;
+use App\Utils\SerialNumberUtil;
 use App\Utils\TransactionUtil;
 use Datatables;
 use DB;
@@ -313,6 +317,7 @@ class StockTransferController extends Controller
             //Decrease product stock from sell location
             //And increase product stock at purchase location
             if ($status == 'completed') {
+                $serialUtil = new SerialNumberUtil();
                 foreach ($products as $product) {
                     if ($product['enable_stock']) {
                         $decrease_qty = $this->productUtil
@@ -337,6 +342,20 @@ class StockTransferController extends Controller
                             null,
                             false
                         );
+
+                        if ($serialUtil->isProductSerialTracked((int) $product['product_id'])) {
+                            $serialUtil->transferSerials(
+                                (int) $business_id,
+                                (int) $sell_transfer->location_id,
+                                (int) $purchase_transfer->location_id,
+                                (int) $product['product_id'],
+                                (int) $product['variation_id'],
+                                $product['serial_numbers'] ?? [],
+                                (float) $decrease_qty,
+                                (int) $sell_transfer->id,
+                                request()->session()->get('user.id')
+                            );
+                        }
                     }
                 }
 
@@ -530,6 +549,34 @@ class StockTransferController extends Controller
                 if (! empty($deleted_sell_purchase_ids)) {
                     TransactionSellLinesPurchaseLines::whereIn('id', $deleted_sell_purchase_ids)
                         ->delete();
+                }
+
+                //Revert any transferred serial numbers back to source location
+                $transferred_histories = SerialNumberHistory::where('transaction_id', $sell_transfer->id)
+                    ->where('action', 'transferred')
+                    ->get();
+                foreach ($transferred_histories as $th) {
+                    $sn = ProductSerialNumber::find($th->serial_number_id);
+                    if (! $sn) {
+                        continue;
+                    }
+                    if ($sn->status !== ProductSerialNumber::STATUS_IN_STOCK || (int) $sn->location_id !== (int) $purchase_transfer->location_id) {
+                        throw new \InvalidArgumentException("Cannot delete transfer: serial '{$sn->serial_number}' has already been sold or moved from destination location.");
+                    }
+                    $sn->location_id = $sell_transfer->location_id;
+                    $sn->save();
+
+                    SerialNumberHistory::create([
+                        'business_id' => $sell_transfer->business_id,
+                        'serial_number_id' => $sn->id,
+                        'action' => 'transfer_deleted',
+                        'transaction_id' => $sell_transfer->id,
+                        'from_location_id' => $purchase_transfer->location_id,
+                        'to_location_id' => $sell_transfer->location_id,
+                        'from_status' => ProductSerialNumber::STATUS_IN_STOCK,
+                        'to_status' => ProductSerialNumber::STATUS_IN_STOCK,
+                        'created_by' => request()->session()->get('user.id'),
+                    ]);
                 }
 
                 //Delete both transactions
@@ -816,6 +863,7 @@ class StockTransferController extends Controller
             //Decrease product stock from sell location
             //And increase product stock at purchase location
             if ($status == 'completed') {
+                $serialUtil = new SerialNumberUtil();
                 foreach ($products as $product) {
                     if ($product['enable_stock']) {
                         $decrease_qty = $this->productUtil
@@ -840,6 +888,20 @@ class StockTransferController extends Controller
                             null,
                             false
                         );
+
+                        if ($serialUtil->isProductSerialTracked((int) $product['product_id'])) {
+                            $serialUtil->transferSerials(
+                                (int) $business_id,
+                                (int) $sell_transfer->location_id,
+                                (int) $purchase_transfer->location_id,
+                                (int) $product['product_id'],
+                                (int) $product['variation_id'],
+                                $product['serial_numbers'] ?? [],
+                                (float) $decrease_qty,
+                                (int) $sell_transfer->id,
+                                request()->session()->get('user.id')
+                            );
+                        }
                     }
                 }
 
@@ -906,6 +968,11 @@ class StockTransferController extends Controller
             DB::beginTransaction();
             if ($status == 'completed' && $sell_transfer->status != 'completed') {
                 foreach ($sell_transfer->sell_lines as $sell_line) {
+                    if ($sell_line->product && $sell_line->product->enable_serial_number == 1) {
+                        throw new \InvalidArgumentException(
+                            "'{$sell_line->product->name}' requires serial number selection. Please edit the stock transfer and select serial numbers before marking as Completed."
+                        );
+                    }
                     if ($sell_line->product->enable_stock) {
                         $this->productUtil->decreaseProductQuantity(
                             $sell_line->product_id,

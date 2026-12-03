@@ -217,6 +217,15 @@
             <div class="form-group">
                 <br>
                 <label>
+                    {!! Form::checkbox('enable_serial_number', 1, !(empty($duplicate_product)) ? $duplicate_product->enable_serial_number : false, ['class' => 'input-icheck', 'id' => 'enable_serial_number']); !!} <strong>@lang('lang_v1.enable_serial_number')</strong>
+                </label> @show_tooltip(__('lang_v1.tooltip_enable_serial_number'))
+            </div>
+        </div>
+
+        <div class="col-sm-4">
+            <div class="form-group">
+                <br>
+                <label>
                     {!! Form::checkbox('not_for_selling', 1, !(empty($duplicate_product)) ? $duplicate_product->not_for_selling : false, ['class' => 'input-icheck']); !!} <strong>@lang('lang_v1.not_for_selling')</strong>
                 </label> @show_tooltip(__('lang_v1.tooltip_not_for_selling'))
             </div>

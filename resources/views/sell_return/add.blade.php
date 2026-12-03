@@ -98,6 +98,17 @@
 									@endif
 									<br>
 									{{ $sell_line->variations->sub_sku }}
+									@if($sell_line->product->enable_serial_number == 1 && $sell_line->serial_numbers && $sell_line->serial_numbers->isNotEmpty())
+										<div style="margin-top: 5px;" class="sell_return_serial_box" data-product-name="{{ $sell_line->product->name }}">
+											<small class="text-info"><strong>@lang('lang_v1.select_serial_numbers') to Return:</strong></small><br>
+											@foreach($sell_line->serial_numbers as $sn)
+												<label class="checkbox-inline" style="margin-left: 0; margin-right: 10px; font-weight: normal;">
+													<input type="checkbox" class="sell_return_serial_cb" name="products[{{$loop->parent->index}}][return_serial_numbers][]" value="{{ $sn->serial_number }}">
+													{{ $sn->serial_number }}
+												</label>
+											@endforeach
+										</div>
+									@endif
 								</td>
 								<td><span class="display_currency" data-currency_symbol="true">{{ $sell_line->unit_price_inc_tax }}</span></td>
 								<td>{{ $sell_line->formatted_qty }} {{$unit_name}}</td>

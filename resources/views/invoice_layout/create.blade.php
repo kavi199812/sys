@@ -735,6 +735,15 @@
           <div class="form-group">
             <div class="checkbox">
               <label>
+                {!! Form::checkbox('show_serial_numbers', 1, true, ['class' => 'input-icheck']); !!} @lang('lang_v1.show_serial_numbers')</label>
+              </div>
+          </div>
+        </div>
+
+        <div class="col-sm-3">
+          <div class="form-group">
+            <div class="checkbox">
+              <label>
                 {!! Form::checkbox('show_image', 1, false, ['class' => 'input-icheck']); !!} @lang('lang_v1.show_product_image')</label>
               </div>
           </div>

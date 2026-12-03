@@ -163,6 +163,7 @@
                             @if(!empty($line['product_custom_fields'])), {{$line['product_custom_fields']}} @endif
                             @if(!empty($line['sell_line_note']))({!!$line['sell_line_note']!!}) @endif
                             @if(!empty($line['lot_number']))<br> {{$line['lot_number_label']}}:  {{$line['lot_number']}} @endif 
+                            @if(!empty($line['serial_numbers']))<br> <small><strong>{{$line['serial_numbers_label'] ?? 'Serial Numbers'}}:</strong> {{$line['serial_numbers']}}</small> @endif
                             @if(!empty($line['product_expiry'])), {{$line['product_expiry_label']}}:  {{$line['product_expiry']}} @endif 
                         </td>
 						<td class="text-right">
