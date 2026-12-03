@@ -73,8 +73,9 @@ class ProductController extends Controller
             //Filter by location
             $location_id = request()->get('location_id', null);
             $permitted_locations = auth()->user()->permitted_locations();
+            $location_names = BusinessLocation::where('business_id', $business_id)->pluck('name', 'id');
 
-            $query = Product::with(['media'])
+            $query = Product::with(['media', 'product_locations', 'variations.variation_location_details'])
                 ->leftJoin('brands', 'products.brand_id', '=', 'brands.id')
                 ->join('units', 'products.unit_id', '=', 'units.id')
                 ->leftJoin('categories as c1', 'products.category_id', '=', 'c1.id')
@@ -275,14 +276,63 @@ class ProductController extends Controller
                 ->addColumn('mass_delete', function ($row) {
                     return  '<input type="checkbox" class="row-select" value="'.$row->id.'">';
                 })
-                ->editColumn('current_stock', function ($row) {
-                    if ($row->enable_stock) {
-                        $stock = $this->productUtil->num_f($row->current_stock, false, null, true);
-
-                        return $stock.' '.$row->unit;
-                    } else {
+                ->editColumn('current_stock', function ($row) use ($permitted_locations, $location_id, $location_names) {
+                    if (! $row->enable_stock) {
                         return '--';
                     }
+
+                    $stock = $this->productUtil->num_f($row->current_stock, false, null, true);
+                    $html = '<div style="white-space: nowrap;"><strong>'.$stock.' '.$row->unit.'</strong></div>';
+
+                    $stockByLocation = [];
+                    foreach ($row->variations as $variation) {
+                        foreach ($variation->variation_location_details as $vld) {
+                            $locId = (int) $vld->location_id;
+                            if ($permitted_locations != 'all' && ! in_array($locId, $permitted_locations)) {
+                                continue;
+                            }
+                            if (! empty($location_id) && $location_id != 'none' && (int) $location_id !== $locId) {
+                                continue;
+                            }
+                            $stockByLocation[$locId] = ($stockByLocation[$locId] ?? 0) + (float) $vld->qty_available;
+                        }
+                    }
+
+                    foreach ($row->product_locations as $ploc) {
+                        $locId = (int) $ploc->id;
+                        if ($permitted_locations != 'all' && ! in_array($locId, $permitted_locations)) {
+                            continue;
+                        }
+                        if (! empty($location_id) && $location_id != 'none' && (int) $location_id !== $locId) {
+                            continue;
+                        }
+                        if (! array_key_exists($locId, $stockByLocation)) {
+                            $stockByLocation[$locId] = 0.0;
+                        }
+                    }
+
+                    if (! empty($stockByLocation)) {
+                        $html .= '<div style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px;">';
+                        $idx = 0;
+                        foreach ($stockByLocation as $locId => $qty) {
+                            $locName = $location_names->get($locId);
+                            if (empty($locName)) {
+                                continue;
+                            }
+                            $formattedQty = $this->productUtil->num_f($qty, false, null, true);
+                            $pillClass = $qty > 0 ? 'bg-green' : ($qty < 0 ? 'bg-red' : 'bg-gray');
+                            $sep = $idx > 0 ? '<span class="hide">, </span>' : '<span class="hide"> (</span>';
+                            $html .= $sep.'<span class="label '.$pillClass.'" style="display:inline-block; font-size: 11px; padding: 3px 6px; border-radius: 10px; font-weight: 500;">'
+                                .e($locName).': '.$formattedQty.'</span>';
+                            $idx++;
+                        }
+                        if ($idx > 0) {
+                            $html .= '<span class="hide">)</span>';
+                        }
+                        $html .= '</div>';
+                    }
+
+                    return $html;
                 })
                 ->addColumn(
                     'purchase_price',
