@@ -2165,8 +2165,8 @@ class TransactionUtil extends Util
             }
 
             //Set warranty data if enabled
-            if ($is_warranty_enabled && ! empty($line->warranties->first())) {
-                $warranty = $line->warranties->first();
+            $warranty = $is_warranty_enabled ? ($line->warranties->first() ?: $product->warranty) : null;
+            if (! empty($warranty)) {
                 if (! empty($il->common_settings['show_warranty_name'])) {
                     $line_array['warranty_name'] = $warranty->name;
                 }

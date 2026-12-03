@@ -132,23 +132,8 @@
 		</tbody>
 	</table>
 
-	{{-- ================= META STRIP ================= --}}
+	@if(!empty($receipt_details->sell_custom_field_1_value) || !empty($receipt_details->sell_custom_field_2_value) || !empty($receipt_details->sell_custom_field_3_value) || !empty($receipt_details->sell_custom_field_4_value) || !empty($receipt_details->types_of_service) || !empty($receipt_details->table) || !empty($receipt_details->service_staff) || !empty($receipt_details->commission_agent))
 	<table class="si-meta">
-		<tr>
-			<td style="width:22%;"><span class="l">Date of Supply:</span>{{ $receipt_details->invoice_date }}</td>
-			<td style="width:18%;"></td>
-			<td style="width:20%;"></td>
-			<td style="width:18%;"><span class="l">Place of Supply:</span>{{ $receipt_details->location_name ?? '' }}</td>
-			<td style="width:22%;"></td>
-		</tr>
-		<tr>
-			<td><span class="l">Sales Rep</span>{{ $receipt_details->sales_person ?? '' }}</td>
-			<td><span class="l">Due Date</span>{{ $receipt_details->due_date ?? '' }}</td>
-			<td><span class="l">Payment Term</span>{{ implode(', ', $si_pay_methods) }}</td>
-			<td><span class="l">P.O No</span></td>
-			<td><span class="l">Payment Reference</span>{{ $receipt_details->invoice_no }}</td>
-		</tr>
-		@if(!empty($receipt_details->sell_custom_field_1_value) || !empty($receipt_details->sell_custom_field_2_value) || !empty($receipt_details->sell_custom_field_3_value) || !empty($receipt_details->sell_custom_field_4_value) || !empty($receipt_details->types_of_service) || !empty($receipt_details->table) || !empty($receipt_details->service_staff) || !empty($receipt_details->commission_agent))
 		<tr>
 			<td colspan="5">
 				@if(!empty($receipt_details->types_of_service))<b>{!! $receipt_details->types_of_service_label !!}:</b> {{ $receipt_details->types_of_service }} &nbsp; @endif
@@ -161,8 +146,8 @@
 				@endfor
 			</td>
 		</tr>
-		@endif
 	</table>
+	@endif
 
 	@includeIf('sale_pos.receipts.partial.common_repair_invoice')
 
@@ -171,7 +156,7 @@
 		<thead>
 			<tr>
 				<th style="width:7%;">Item</th>
-				<th>Description of Goods and Services</th>
+				<th>Description of Goods</th>
 				<th style="width:11%;">Quantity</th>
 				<th style="width:13%;">Unit Price</th>
 				@if($si_has_disc_price)
@@ -199,8 +184,10 @@
 						@if(!empty($line['product_description']))
 							<small>{!! $line['product_description'] !!}</small>
 						@endif
-						@if(empty($line['warranty_name']))
-							<span class="si-warr">One Year Warranty.</span>
+						@if(!empty($line['warranty_name']) || !empty($line['warranty_exp_date']) || !empty($line['warranty_description']))
+							<span class="si-warr">
+								{{ $line['warranty_name'] ?? '' }}@if(!empty($line['warranty_exp_date'])) - {{ @format_date($line['warranty_exp_date']) }}@endif @if(!empty($line['warranty_description']))({{ $line['warranty_description'] }})@endif
+							</span>
 						@endif
 						@if(!empty($line['sell_line_note']))
 							<span class="si-sn">{!! $line['sell_line_note'] !!}</span>
@@ -210,9 +197,6 @@
 						@endif
 						@if(!empty($line['lot_number']))<br>{{ $line['lot_number_label'] }}: {{ $line['lot_number'] }} @endif
 						@if(!empty($line['product_expiry'])), {{ $line['product_expiry_label'] }}: {{ $line['product_expiry'] }} @endif
-						@if(!empty($line['warranty_name']))<br><small>{{ $line['warranty_name'] }}</small>@endif
-						@if(!empty($line['warranty_exp_date']))<small> - {{ @format_date($line['warranty_exp_date']) }}</small>@endif
-						@if(!empty($line['warranty_description']))<small> {{ $line['warranty_description'] ?? '' }}</small>@endif
 						@if($receipt_details->show_base_unit_details && $line['quantity'] && $line['base_unit_multiplier'] !== 1)
 							<br><small>
 								1 {{ $line['units'] }} = {{ $line['base_unit_multiplier'] }} {{ $line['base_unit_name'] }}<br>
@@ -340,15 +324,14 @@
 	{{-- ===== BOTTOM BLOCK: terms + signatures (page dekakata kadenne naha) ===== --}}
 	<div class="si-end">
 
-	{{-- ================= TERMS & CONDITIONS (separate row) ================= --}}
+	{{-- ================= TERMS & CONDITIONS (Wholesale & Retail) ================= --}}
 	<div class="si-terms" style="margin-top:8px; padding-bottom:20px;">
-		<div class="si-term"><span class="n">1.</span>No warranty for toners,ink cartridges &amp; printer heads.</div>
-		<div class="si-term"><span class="n">2.</span>Only 06 months warranty for accessories. (Accessories include : Power Adapter, Cable, Wireless Antenna, Splitter and Any inside battery in WIFI/MIFI Routers ( HOTSPOT - Ex:- )</div>
-		<div class="si-term"><span class="n">3.</span>Warranty covers only manufacture's defects, Damage or defects due to other causes such as negligence, misuse, improper operation, power fluctuation, lightening or other natural disaster, sabotage or accident, etc are NOT included under this warranty. Repairs or replacements necessitated by such causes not covered by the warranty are subject to charges for labour, time and material.</div>
-		<div class="si-term"><span class="n">4.</span>Goods once sold are not returnable under any circumstances.</div>
-		<div class="si-term"><span class="n">5.</span>The Company reserves the right to charge an interest of 3% per month on accounts not settled after the due date.</div>
-		<div class="si-term"><span class="n">6.</span><b>Goods will not be delivered.</b></div>
-		<div class="si-term"><span class="n">7.</span><b>Repair items will be collected by us and returned after repairs.(only for Dealers)</b></div>
+		<div class="si-term"><span class="n">1.</span>Warranty applies only to items with a warranty period stated on this invoice and covers manufacturer defects only. Serial numbers and warranty seals must be intact and match this invoice.</div>
+		<div class="si-term"><span class="n">2.</span>No warranty is covered for consumables (toners, ink cartridges, printer heads, cables, etc.). Power adapters and internal/external batteries carry a maximum of 06 months warranty unless specified otherwise.</div>
+		<div class="si-term"><span class="n">3.</span>Warranty does NOT cover damage or defects caused by power fluctuations, lightning/surges, water/moisture, physical damage, burn marks, misuse, improper installation, unauthorized repair, or natural disasters. Non-warranty repairs are chargeable for parts and labour.</div>
+		<div class="si-term"><span class="n">4.</span>This original invoice must be produced for all warranty claims. Repair or replacement claims are subject to technical inspection and supplier turnaround time.</div>
+		<div class="si-term"><span class="n">5.</span>Goods once sold are not returnable or refundable. Please inspect item condition, quantities, and serial numbers at the time of purchase or delivery.</div>
+		<div class="si-term"><span class="n">6.</span>For credit and wholesale invoices, payments must be settled by the agreed due date (cheques subject to realization); overdue accounts may incur 3% monthly interest and hold on warranty/credit services.</div>
 	</div>
 
 	{{-- ================= SIGNATURES ================= --}}
