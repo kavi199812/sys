@@ -815,7 +815,9 @@ class AdminSidebarMenu
             }
 
             //Settings Dropdown
-            if (auth()->user()->can('business_settings.access') ||
+            if ($is_admin ||
+                auth()->user()->can('business_settings.access') ||
+                auth()->user()->can('backup') ||
                 auth()->user()->can('barcode_settings.access') ||
                 auth()->user()->can('invoice_settings.access') ||
                 auth()->user()->can('tax_rate.view') ||
@@ -823,7 +825,7 @@ class AdminSidebarMenu
                 auth()->user()->can('access_package_subscriptions')) {
                 $menu->dropdown(
                     __('business.settings'),
-                    function ($sub) use ($enabled_modules) {
+                    function ($sub) use ($enabled_modules, $is_admin) {
                         if (auth()->user()->can('business_settings.access')) {
                             $sub->url(
                                 action([\App\Http\Controllers\BusinessController::class, 'getBusinessSettings']),
@@ -834,6 +836,13 @@ class AdminSidebarMenu
                                 action([\App\Http\Controllers\BusinessLocationController::class, 'index']),
                                 __('business.business_locations'),
                                 ['icon' => '', 'active' => request()->segment(1) == 'business-location']
+                            );
+                        }
+                        if ($is_admin || auth()->user()->can('business_settings.access') || auth()->user()->can('backup')) {
+                            $sub->url(
+                                action([\App\Http\Controllers\DatabaseMigrationController::class, 'index']),
+                                __('lang_v1.database_migrations'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'system' && request()->segment(2) == 'migrations']
                             );
                         }
                         if (auth()->user()->can('invoice_settings.access')) {

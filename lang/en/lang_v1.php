@@ -1573,4 +1573,9 @@ return [
     'provisional' => 'Provisional',
     'settled' => 'Settled',
     'confirm_settle_month' => 'Confirm & Settle Month',
+    'database_migrations' => 'Database Migrations',
+    'run_pending_migrations' => 'Run Pending Migrations',
+    'clear_application_cache' => 'Clear Application Cache',
+    'migrations_executed_successfully' => 'Database migrations executed successfully.',
+    'cache_cleared_successfully' => 'Application cache cleared successfully.',
 ];

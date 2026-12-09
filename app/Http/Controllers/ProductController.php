@@ -26,6 +26,7 @@ use App\Warranty;
 use Excel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Yajra\DataTables\Facades\DataTables;
 use App\Events\ProductsCreatedOrModified;
@@ -445,7 +446,11 @@ class ProductController extends Controller
 
         $sub_categories = [];
         if (! empty(request()->input('d'))) {
-            $duplicate_product = Product::where('business_id', $business_id)->with('discount_tiers')->find(request()->input('d'));
+            $dupQuery = Product::where('business_id', $business_id);
+            if (Schema::hasTable('item_discount_tiers')) {
+                $dupQuery->with('discount_tiers');
+            }
+            $duplicate_product = $dupQuery->find(request()->input('d'));
             $duplicate_product->name .= ' (copy)';
 
             if (! empty($duplicate_product->category_id)) {
@@ -691,8 +696,13 @@ class ProductController extends Controller
 
         $barcode_types = $this->barcode_types;
 
+        $withRelations = ['product_locations'];
+        if (Schema::hasTable('item_discount_tiers')) {
+            $withRelations[] = 'discount_tiers';
+        }
+
         $product = Product::where('business_id', $business_id)
-                            ->with(['product_locations', 'discount_tiers'])
+                            ->with($withRelations)
                             ->where('id', $id)
                             ->firstOrFail();
 

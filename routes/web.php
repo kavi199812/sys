@@ -15,6 +15,7 @@ use App\Http\Controllers\CombinedPurchaseReturnController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\CustomerGroupController;
 use App\Http\Controllers\DashboardConfiguratorController;
+use App\Http\Controllers\DatabaseMigrationController;
 use App\Http\Controllers\DiscountController;
 use App\Http\Controllers\DocumentAndNoteController;
 use App\Http\Controllers\ExpenseCategoryController;
@@ -382,6 +383,11 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('backup/download/{file_name}', [BackUpController::class, 'download']);
     Route::get('backup/{id}/delete', [BackUpController::class, 'delete'])->name('delete_backup');
     Route::resource('backup', BackUpController::class)->only('index', 'create', 'store');
+
+    //Database Migrations & Maintenance
+    Route::get('system/migrations', [DatabaseMigrationController::class, 'index'])->name('system.migrations.index');
+    Route::post('system/migrations/run', [DatabaseMigrationController::class, 'run'])->name('system.migrations.run');
+    Route::post('system/migrations/clear-cache', [DatabaseMigrationController::class, 'clearCache'])->name('system.migrations.clear_cache');
 
     Route::get('selling-price-group/activate-deactivate/{id}', [SellingPriceGroupController::class, 'activateDeactivate']);
     Route::get('update-product-price', [SellingPriceGroupController::class, 'updateProductPrice'])->name('update-product-price');
