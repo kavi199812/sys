@@ -162,18 +162,46 @@
                 @endif
             </td>
             @php
-                $editable_pp_without_discount = $purchase_line->original_pp_without_discount !== null ? $purchase_line->original_pp_without_discount : $purchase_line->pp_without_discount;
+                $editable_pp_without_discount = $purchase_line->base_unit_price !== null
+                    ? $purchase_line->base_unit_price
+                    : ($purchase_line->original_pp_without_discount !== null ? $purchase_line->original_pp_without_discount : $purchase_line->pp_without_discount);
                 $editable_purchase_price = $purchase_line->original_purchase_price !== null ? $purchase_line->original_purchase_price : $purchase_line->purchase_price;
                 $editable_purchase_price_inc_tax = $purchase_line->original_purchase_price_inc_tax !== null ? $purchase_line->original_purchase_price_inc_tax : $purchase_line->purchase_price_inc_tax;
                 $editable_discount_percent = !empty($purchase_line->is_free) ? 0 : $purchase_line->discount_percent;
                 $editable_item_tax = !empty($purchase_line->is_free) ? 0 : $purchase_line->item_tax;
                 $readonly_attr = !empty($purchase_line->is_free) ? ['readonly' => 'readonly'] : [];
+
+                $tierInfo = empty($is_purchase_order) && !empty($monthly_tier_data_by_product[$purchase_line->product_id])
+                    ? $monthly_tier_data_by_product[$purchase_line->product_id]
+                    : ['existing_qty' => 0, 'tiers' => []];
+                $has_monthly_tiers = empty($is_purchase_order) && !empty($tierInfo['tiers']);
+                $discount_extra_attrs = $has_monthly_tiers ? ['readonly' => 'readonly', 'data-monthly-locked' => '1'] : $readonly_attr;
             @endphp
             <td>
                 {!! Form::text('purchases[' . $loop->index . '][pp_without_discount]', number_format($editable_pp_without_discount/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), array_merge(['class' => 'form-control input-sm purchase_unit_cost_without_discount input_number', 'required'], $readonly_attr)); !!}
             </td>
             <td>
-                {!! Form::text('purchases[' . $loop->index . '][discount_percent]', number_format($editable_discount_percent, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), array_merge(['class' => 'form-control input-sm inline_discounts input_number', 'required'], $readonly_attr)); !!} <b>%</b>
+                {!! Form::text('purchases[' . $loop->index . '][discount_percent]', number_format($editable_discount_percent, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), array_merge(['class' => 'form-control input-sm inline_discounts input_number', 'required'], $discount_extra_attrs)); !!} <b>%</b>
+                <div class="monthly_volume_discount_box @if(!$has_monthly_tiers) hide @endif"
+                     data-product-id="{{ $purchase_line->product_id }}"
+                     data-existing-month-qty="{{ $tierInfo['existing_qty'] ?? 0 }}"
+                     data-month-key="{{ $purchase_month_key ?? date('Y-m') }}"
+                     data-monthly-tiers='@json($tierInfo['tiers'] ?? [])'
+                     style="margin-top: 4px; text-align: left;">
+                    <span class="label label-primary" style="display:inline-block; white-space: normal; text-align: left; line-height: 1.35;">
+                        <i class="fa fa-layer-group"></i>
+                        <span class="mv_month_label">{{ $purchase_month_key ?? date('Y-m') }}</span>:
+                        Qty <strong class="mv_cum_qty">0</strong>
+                        &rarr; <strong class="mv_tier_pct">0%</strong>
+                    </span>
+                </div>
+                @if(!empty($purchase_line->settlement_status))
+                    <div style="margin-top: 3px;">
+                        <span class="label {{ $purchase_line->settlement_status === 'SETTLED' ? 'label-success' : 'label-warning' }}">
+                            {{ $purchase_line->settlement_status }}
+                        </span>
+                    </div>
+                @endif
             </td>
             <td>
                 {!! Form::text('purchases[' . $loop->index . '][purchase_price]', 

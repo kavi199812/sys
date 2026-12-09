@@ -1257,6 +1257,13 @@ class ProductUtil extends Util
                 $purchase_line->original_pp_without_discount = 0;
                 $purchase_line->original_purchase_price = 0;
                 $purchase_line->original_purchase_price_inc_tax = 0;
+                $purchase_line->base_unit_price = 0;
+                $purchase_line->applied_discount_percentage = null;
+                $purchase_line->discount_amount_per_unit = null;
+                $purchase_line->discount_amount_line = null;
+                $purchase_line->final_unit_cost = null;
+                $purchase_line->final_line_total = null;
+                $purchase_line->settlement_status = null;
             } else {
                 $purchase_line->is_free = 0;
                 $purchase_line->reference_unit_cost = null;
@@ -1268,6 +1275,9 @@ class ProductUtil extends Util
                 $purchase_line->original_pp_without_discount = $purchase_line->pp_without_discount;
                 $purchase_line->original_purchase_price = $purchase_line->purchase_price;
                 $purchase_line->original_purchase_price_inc_tax = $purchase_line->purchase_price_inc_tax;
+                if ($transaction->type == 'purchase') {
+                    $purchase_line->base_unit_price = $purchase_line->pp_without_discount;
+                }
             }
 
             $purchase_line->tax_id = $data['purchase_line_tax_id'];

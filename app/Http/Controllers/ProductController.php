@@ -15,7 +15,9 @@ use App\SellingPriceGroup;
 use App\TaxRate;
 use App\Unit;
 use App\Utils\ModuleUtil;
+use App\Utils\MonthlyVolumeDiscountUtil;
 use App\Utils\ProductUtil;
+use App\Utils\TransactionUtil;
 use App\Variation;
 use App\VariationGroupPrice;
 use App\VariationLocationDetails;
@@ -443,7 +445,7 @@ class ProductController extends Controller
 
         $sub_categories = [];
         if (! empty(request()->input('d'))) {
-            $duplicate_product = Product::where('business_id', $business_id)->find(request()->input('d'));
+            $duplicate_product = Product::where('business_id', $business_id)->with('discount_tiers')->find(request()->input('d'));
             $duplicate_product->name .= ' (copy)';
 
             if (! empty($duplicate_product->category_id)) {
@@ -604,10 +606,24 @@ class ProductController extends Controller
 
             Media::uploadMedia($product->business_id, $product, $request, 'product_brochure', true);
 
+            (new MonthlyVolumeDiscountUtil())->syncProductTiers(
+                $business_id,
+                $product->id,
+                $request->input('discount_tiers', []),
+                auth()->id()
+            );
+
             DB::commit();
             $output = ['success' => 1,
                 'msg' => __('product.product_added_success'),
             ];
+        } catch (\InvalidArgumentException $e) {
+            DB::rollBack();
+
+            return back()->withInput()->with('status', [
+                'success' => 0,
+                'msg' => $e->getMessage(),
+            ]);
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
@@ -676,7 +692,7 @@ class ProductController extends Controller
         $barcode_types = $this->barcode_types;
 
         $product = Product::where('business_id', $business_id)
-                            ->with(['product_locations'])
+                            ->with(['product_locations', 'discount_tiers'])
                             ->where('id', $id)
                             ->firstOrFail();
 
@@ -931,10 +947,26 @@ class ProductController extends Controller
 
             Media::uploadMedia($product->business_id, $product, $request, 'product_brochure', true);
 
+            $monthlyUtil = new MonthlyVolumeDiscountUtil();
+            $monthlyUtil->syncProductTiers(
+                $business_id,
+                $product->id,
+                $request->input('discount_tiers', []),
+                auth()->id()
+            );
+            $monthlyUtil->recalculateOpenMonthsForProduct($business_id, $product->id, new TransactionUtil());
+
             DB::commit();
             $output = ['success' => 1,
                 'msg' => __('product.product_updated_success'),
             ];
+        } catch (\InvalidArgumentException $e) {
+            DB::rollBack();
+
+            return back()->withInput()->with('status', [
+                'success' => 0,
+                'msg' => $e->getMessage(),
+            ]);
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());

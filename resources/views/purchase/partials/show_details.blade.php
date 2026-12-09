@@ -194,6 +194,17 @@
                      @lang('lang_v1.effective_unit_cost'): <span class="display_currency" data-currency_symbol="true">{{ $purchase_line->allocated_unit_cost }}</span>
                    </small>
                  @endif
+                 @if(!empty($purchase_line->settlement_status))
+                   <br>
+                   <span class="label {{ $purchase_line->settlement_status === 'SETTLED' ? 'label-success' : 'label-warning' }}">
+                     Volume Discount: {{ $purchase_line->settlement_status }}
+                   </span>
+                   <small class="text-muted">
+                     (Base: <span class="display_currency" data-currency_symbol="true">{{ $purchase_line->base_unit_price }}</span>,
+                     Discount: {{ rtrim(rtrim(number_format((float) $purchase_line->applied_discount_percentage, 4, '.', ''), '0'), '.') }}%,
+                     Net Unit: <span class="display_currency" data-currency_symbol="true">{{ $purchase_line->final_unit_cost }}</span>)
+                   </small>
+                 @endif
                  @if($purchase_line->serial_numbers && $purchase_line->serial_numbers->isNotEmpty())
                    <br><small class="text-muted"><strong>@lang('lang_v1.serial_numbers'):</strong> {{ $purchase_line->serial_numbers->pluck('serial_number')->implode(', ') }}</small>
                  @endif

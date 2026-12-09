@@ -9,6 +9,7 @@ use App\Exceptions\AdvanceBalanceNotAvailable;
 use App\Transaction;
 use App\TransactionPayment;
 use App\Utils\ModuleUtil;
+use App\Utils\MonthlyVolumeDiscountUtil;
 use App\Utils\TransactionUtil;
 use Datatables;
 use DB;
@@ -69,6 +70,14 @@ class TransactionPaymentController extends Controller
 
             if (! (auth()->user()->can('purchase.payments') || auth()->user()->can('hms.add_booking_payment') || auth()->user()->can('sell.payments') || auth()->user()->can('all_expense.access') || auth()->user()->can('view_own_expense'))) {
                 abort(403, 'Unauthorized action.');
+            }
+
+            $monthlyUtil = new MonthlyVolumeDiscountUtil();
+            if ($transaction->type === 'purchase' && $monthlyUtil->hasProvisionalLinesOnTransaction((int) $transaction->id)) {
+                $monthKey = $monthlyUtil->toMonthKey($transaction->transaction_date);
+                throw new \InvalidArgumentException(
+                    "Payment blocked: Purchase {$transaction->ref_no} has PROVISIONAL monthly volume-discount items. Please settle month {$monthKey} first."
+                );
             }
 
             if ($transaction->payment_status != 'paid') {
@@ -139,11 +148,17 @@ class TransactionPaymentController extends Controller
             $output = ['success' => true,
                 'msg' => __('purchase.payment_added_success'),
             ];
+        } catch (\InvalidArgumentException $e) {
+            DB::rollBack();
+
+            $output = ['success' => false,
+                'msg' => $e->getMessage(),
+            ];
         } catch (\Exception $e) {
             DB::rollBack();
             $msg = __('messages.something_went_wrong');
 
-            if (get_class($e) == \App\Exceptions\AdvanceBalanceNotAvailable::class) {
+            if (get_class($e) == \App\Exceptions\AdvanceBalanceNotAvailable::class || $e instanceof \InvalidArgumentException) {
                 $msg = $e->getMessage();
             } else {
                 \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
@@ -299,6 +314,12 @@ class TransactionPaymentController extends Controller
             $output = ['success' => true,
                 'msg' => __('purchase.payment_updated_success'),
             ];
+        } catch (\InvalidArgumentException $e) {
+            DB::rollBack();
+
+            $output = ['success' => false,
+                'msg' => $e->getMessage(),
+            ];
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
@@ -360,7 +381,13 @@ class TransactionPaymentController extends Controller
                 $output = ['success' => true,
                     'msg' => __('purchase.payment_deleted_success'),
                 ];
-            } catch (\Exception $e) {
+            } catch (\InvalidArgumentException $e) {
+            DB::rollBack();
+
+            $output = ['success' => false,
+                'msg' => $e->getMessage(),
+            ];
+        } catch (\Exception $e) {
                 DB::rollBack();
 
                 \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
@@ -392,6 +419,18 @@ class TransactionPaymentController extends Controller
             $transaction = Transaction::where('business_id', $business_id)
                                         ->with(['contact', 'location'])
                                         ->findOrFail($transaction_id);
+
+            $monthlyUtil = new MonthlyVolumeDiscountUtil();
+            if ($transaction->type === 'purchase' && $monthlyUtil->hasProvisionalLinesOnTransaction((int) $transaction->id)) {
+                $monthKey = $monthlyUtil->toMonthKey($transaction->transaction_date);
+
+                return json_encode([
+                    'status' => 'provisional_blocked',
+                    'view' => '',
+                    'msg' => "Payment blocked: Purchase {$transaction->ref_no} has PROVISIONAL monthly volume-discount items. Please settle month {$monthKey} first under Purchases -> Monthly Settlements.",
+                ]);
+            }
+
             if ($transaction->payment_status != 'paid') {
                 $show_advance = in_array($transaction->type, ['sell', 'purchase']) ? true : false;
                 $payment_types = $this->transactionUtil->payment_types($transaction->location, $show_advance);
@@ -524,8 +563,13 @@ class TransactionPaymentController extends Controller
             //Accounts
             $accounts = $this->moduleUtil->accountsDropdown($business_id, true);
 
+            $provisional_months = [];
+            if ($due_payment_type == 'purchase') {
+                $provisional_months = (new MonthlyVolumeDiscountUtil())->getProvisionalMonthsForSupplier((int) $business_id, (int) $contact_id);
+            }
+
             return view('transaction_payment.pay_supplier_due_modal')
-                        ->with(compact('contact_details', 'payment_types', 'payment_line', 'due_payment_type', 'ob_due', 'amount_formated', 'accounts'));
+                        ->with(compact('contact_details', 'payment_types', 'payment_line', 'due_payment_type', 'ob_due', 'amount_formated', 'accounts', 'provisional_months'));
         }
     }
 
@@ -545,6 +589,24 @@ class TransactionPaymentController extends Controller
             DB::beginTransaction();
 
             $business_id = request()->session()->get('business.id');
+            $contact_id = (int) $request->input('contact_id');
+            $due_payment_type = $request->input('due_payment_type');
+            if (empty($due_payment_type)) {
+                $contactModel = Contact::where('business_id', $business_id)->find($contact_id);
+                $due_payment_type = ($contactModel && $contactModel->type === 'supplier') ? 'purchase' : 'sell';
+            }
+
+            if ($due_payment_type === 'purchase') {
+                $provisionalMonths = (new MonthlyVolumeDiscountUtil())->getProvisionalMonthsForSupplier((int) $business_id, $contact_id);
+                if (! empty($provisionalMonths)) {
+                    throw new \InvalidArgumentException(
+                        'Payment blocked: This supplier has unsettled PROVISIONAL monthly volume-discount purchases in: '
+                        . implode(', ', $provisionalMonths)
+                        . '. Please confirm & settle those month(s) first.'
+                    );
+                }
+            }
+
             $tp = $this->transactionUtil->payContact($request);
 
             $pos_settings = ! empty(session()->get('business.pos_settings')) ? json_decode(session()->get('business.pos_settings'), true) : [];
@@ -571,6 +633,12 @@ class TransactionPaymentController extends Controller
             DB::commit();
             $output = ['success' => true,
                 'msg' => __('purchase.payment_added_success'),
+            ];
+        } catch (\InvalidArgumentException $e) {
+            DB::rollBack();
+
+            $output = ['success' => false,
+                'msg' => $e->getMessage(),
             ];
         } catch (\Exception $e) {
             DB::rollBack();

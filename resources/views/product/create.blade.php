@@ -350,6 +350,9 @@
 
     </div>
     @endcomponent
+
+    @include('product.partials.discount_tiers_form')
+
     <div class="row">
         <div class="col-sm-12">
             <input type="hidden" name="submit_type" id="submit_type">

@@ -223,6 +223,7 @@ $(document).ready(function() {
                 $(this)
                     .closest('tr')
                     .remove();
+                update_monthly_volume_discounts();
                 update_table_total();
                 update_grand_total();
                 update_table_sr_number();
@@ -258,6 +259,7 @@ $(document).ready(function() {
         );
         __write_number(row.find('input.row_subtotal_after_tax_hidden'), sub_total_after_tax, true);
 
+        update_monthly_volume_discounts();
         update_table_total();
         update_grand_total();
     });
@@ -311,6 +313,7 @@ $(document).ready(function() {
         __write_number(row.find('input.purchase_product_unit_tax'), tax, true);
 
         update_inline_profit_percentage(row);
+        update_monthly_volume_discounts();
         update_table_total();
         update_grand_total();
     });
@@ -367,6 +370,7 @@ $(document).ready(function() {
         __write_number(row.find('input.purchase_product_unit_tax'), tax, true);
 
         update_inline_profit_percentage(row);
+        update_monthly_volume_discounts();
         update_table_total();
         update_grand_total();
     });
@@ -421,6 +425,7 @@ $(document).ready(function() {
         __write_number(row.find('input.row_subtotal_after_tax_hidden'), sub_total_after_tax, true);
 
         update_inline_profit_percentage(row);
+        update_monthly_volume_discounts();
         update_table_total();
         update_grand_total();
     });
@@ -454,6 +459,7 @@ $(document).ready(function() {
         );
         __write_number(row.find('input.row_subtotal_after_tax_hidden'), sub_total_after_tax, true);
 
+        update_monthly_volume_discounts();
         update_table_total();
         update_grand_total();
     });
@@ -504,6 +510,7 @@ $(document).ready(function() {
         row.find('.purchase_product_unit_tax_text').text(__currency_trans_from_en(tax, true, true));
         __write_number(row.find('input.purchase_product_unit_tax'), tax);
 
+        update_monthly_volume_discounts();
         update_table_total();
         update_grand_total();
     });
@@ -737,7 +744,9 @@ function get_purchase_entry_row(product_id, variation_id) {
             row_count: row_count, 
             variation_id: variation_id,
             location_id: location_id,
-            supplier_id: supplier_id
+            supplier_id: supplier_id,
+            transaction_date: $('input#transaction_date').val() || '',
+            purchase_id: $('input#purchase_id').val() || ''
         };
 
         if ($('#is_purchase_order').length) {
@@ -781,6 +790,7 @@ function append_purchase_lines(data, row_count, trigger_change = false) {
                 row.find('.purchase_unit_cost_without_discount').trigger('change');
             }
         });
+    update_monthly_volume_discounts();
     if ($(data).find('.purchase_quantity').length) {
         $('#row_count').val(
             $(data).find('.purchase_quantity').length + parseInt(row_count)
@@ -1046,10 +1056,171 @@ $(document).on('change', '.is_free_item_checkbox', function() {
     }
 
     row.find('.purchase_unit_cost_without_discount').trigger('change');
+    update_monthly_volume_discounts();
 });
 
 $(document).on('change keyup', '.free_reference_unit_cost', function() {
     update_cost_allocation_preview();
+});
+
+function resolveMonthlyDiscountTier(tiers, cumulativeQty) {
+    if (!tiers || !tiers.length || cumulativeQty <= 0) {
+        return 0;
+    }
+    for (var i = 0; i < tiers.length; i++) {
+        var min = parseFloat(tiers[i].min_qty) || 0;
+        var max = tiers[i].max_qty !== null && tiers[i].max_qty !== '' && typeof tiers[i].max_qty !== 'undefined'
+            ? parseFloat(tiers[i].max_qty)
+            : null;
+        if (cumulativeQty >= min && (max === null || cumulativeQty <= max)) {
+            return parseFloat(tiers[i].discount_percentage) || 0;
+        }
+    }
+    return 0;
+}
+
+function update_monthly_volume_discounts() {
+    if (window.__updatingMonthlyDiscounts) return;
+    var rows = $('#purchase_entry_table tbody tr');
+    if (!rows.length) return;
+
+    window.__updatingMonthlyDiscounts = true;
+    try {
+        var purchaseStatus = $('select#status, select[name="status"]').first().val() || 'received';
+        var isReceived = (purchaseStatus === 'received');
+        var groups = {};
+
+        rows.each(function() {
+            var row = $(this);
+            var box = row.find('.monthly_volume_discount_box');
+            if (!box.length) return;
+            var pid = String(box.data('product-id') || '');
+            if (!pid) return;
+
+            var tiers = box.attr('data-monthly-tiers');
+            try {
+                tiers = tiers ? JSON.parse(tiers) : [];
+            } catch (e) {
+                tiers = [];
+            }
+
+            if (!groups[pid]) {
+                groups[pid] = {
+                    existingQty: parseFloat(box.attr('data-existing-month-qty')) || 0,
+                    monthKey: box.attr('data-month-key') || '',
+                    tiers: tiers,
+                    rows: [],
+                    entryQty: 0
+                };
+            }
+
+            var isFree = row.find('.is_free_item_checkbox').is(':checked');
+            var qty = __read_number(row.find('.purchase_quantity'), true) || 0;
+            var mult = 1;
+            var subUnit = row.find('select.sub_unit option:selected');
+            if (subUnit.length && subUnit.data('multiplier')) {
+                mult = parseFloat(subUnit.data('multiplier')) || 1;
+            }
+            if (!isFree) {
+                groups[pid].entryQty += (qty * mult);
+            }
+            groups[pid].rows.push({ row: row, box: box, isFree: isFree });
+        });
+
+        Object.keys(groups).forEach(function(pid) {
+            var g = groups[pid];
+            var hasTiers = g.tiers && g.tiers.length > 0;
+
+            if (!hasTiers) {
+                g.rows.forEach(function(item) {
+                    item.box.addClass('hide');
+                    var discInput = item.row.find('input.inline_discounts');
+                    if (discInput.attr('data-monthly-locked') === '1') {
+                        discInput.removeAttr('data-monthly-locked');
+                        if (!item.isFree) {
+                            discInput.prop('readonly', false);
+                        }
+                    }
+                });
+                return;
+            }
+
+            var projectedQty = isReceived ? (g.existingQty + g.entryQty) : g.existingQty;
+            var matchedPct = isReceived ? resolveMonthlyDiscountTier(g.tiers, projectedQty) : 0;
+            var qtyText = (Math.round(projectedQty * 10000) / 10000).toString();
+
+            g.rows.forEach(function(item) {
+                item.box.removeClass('hide');
+                item.box.find('.mv_month_label').text(g.monthKey);
+                item.box.find('.mv_cum_qty').text(qtyText);
+                item.box.find('.mv_tier_pct').text(
+                    isReceived ? (matchedPct + '%') : (matchedPct + '% (Pending)')
+                );
+
+                var discInput = item.row.find('input.inline_discounts');
+                discInput.prop('readonly', true).attr('data-monthly-locked', '1');
+                if (!item.isFree) {
+                    var currPct = __read_number(discInput, true);
+                    if (Math.abs(currPct - matchedPct) > 0.0001) {
+                        __write_number(discInput, matchedPct, true);
+                        discInput.trigger('change');
+                    }
+                }
+            });
+        });
+    } finally {
+        window.__updatingMonthlyDiscounts = false;
+    }
+}
+
+$(document).on('change', 'select#status, select[name="status"], select.sub_unit', function() {
+    setTimeout(update_monthly_volume_discounts, 0);
+});
+
+$(document).on('change dp.change', 'input#transaction_date', function() {
+    var rows = $('#purchase_entry_table tbody tr');
+    if (!rows.length) return;
+    var pids = [];
+    rows.find('.monthly_volume_discount_box').each(function() {
+        var pid = $(this).data('product-id');
+        if (pid) pids.push(pid);
+    });
+    if (!pids.length) return;
+
+    $.ajax({
+        method: 'POST',
+        url: '/purchases/monthly-tier-status',
+        dataType: 'json',
+        data: {
+            product_ids: pids,
+            transaction_date: $('input#transaction_date').val(),
+            purchase_id: $('input#purchase_id').val() || ''
+        },
+        success: function(res) {
+            if (!res) return;
+            if (res.is_settled) {
+                toastr.warning('Month ' + res.month_key + ' is already SETTLED and locked. Purchases cannot be saved in this month.');
+            }
+            if (res.items) {
+                rows.find('.monthly_volume_discount_box').each(function() {
+                    var box = $(this);
+                    var pid = String(box.data('product-id') || '');
+                    if (res.items[pid]) {
+                        box.attr('data-existing-month-qty', res.items[pid].existing_qty);
+                        box.attr('data-month-key', res.month_key);
+                        box.attr('data-monthly-tiers', JSON.stringify(res.items[pid].tiers || []));
+                    }
+                });
+                update_monthly_volume_discounts();
+            }
+        }
+    });
+});
+
+$(document).ready(function() {
+    if ($('#purchase_entry_table').length) {
+        update_monthly_volume_discounts();
+    }
 });
 
 function update_grand_total() {

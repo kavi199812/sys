@@ -31,6 +31,8 @@ use App\Http\Controllers\LabelsController;
 use App\Http\Controllers\LedgerDiscountController;
 use App\Http\Controllers\LocationSettingsController;
 use App\Http\Controllers\ManageUserController;
+use App\Http\Controllers\MonthlySettlementController;
+use App\Http\Controllers\ModuleUtil;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\NotificationTemplateController;
 use App\Http\Controllers\OpeningStockController;
@@ -206,6 +208,9 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('/purchases/get_products', [PurchaseController::class, 'getProducts']);
     Route::get('/purchases/get_suppliers', [PurchaseController::class, 'getSuppliers']);
     Route::post('/purchases/get_purchase_entry_row', [PurchaseController::class, 'getPurchaseEntryRow']);
+    Route::post('/purchases/monthly-tier-status', [PurchaseController::class, 'getMonthlyTierStatus']);
+    Route::get('/monthly-settlements', [MonthlySettlementController::class, 'index'])->name('monthly-settlements.index');
+    Route::post('/monthly-settlements/settle', [MonthlySettlementController::class, 'settle'])->name('monthly-settlements.settle');
     Route::post('/purchases/check_ref_number', [PurchaseController::class, 'checkRefNumber']);
     Route::resource('purchases', PurchaseController::class)->except(['show']);
 

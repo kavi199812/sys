@@ -11,6 +11,16 @@
     </div>
 
     <div class="modal-body">
+      @if(!empty($provisional_months))
+        <div class="alert alert-danger" style="margin-bottom: 12px;">
+          <i class="fa fa-lock"></i>
+          <strong>Payment Blocked (Unsettled Month):</strong>
+          This supplier has provisional monthly volume-discount purchases in
+          <strong>{{ implode(', ', $provisional_months) }}</strong>.
+          Please review and settle {{ count($provisional_months) > 1 ? 'those months' : 'that month' }} first under
+          <strong>Purchases &rarr; Monthly Settlements</strong> before paying due balances.
+        </div>
+      @endif
       <div class="row">
         @if($due_payment_type == 'purchase')
         <div class="col-md-6">
@@ -238,7 +248,9 @@
     </div>
 
     <div class="modal-footer">
-      <button type="submit" class="tw-dw-btn tw-dw-btn-primary tw-text-white">@lang( 'messages.save' )</button>
+      @if(empty($provisional_months))
+        <button type="submit" class="tw-dw-btn tw-dw-btn-primary tw-text-white">@lang( 'messages.save' )</button>
+      @endif
       <button type="button" class="tw-dw-btn tw-dw-btn-neutral tw-text-white" data-dismiss="modal">@lang( 'messages.close' )</button>
     </div>
 

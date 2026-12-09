@@ -6,6 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class PurchaseLine extends Model
 {
+    public const SETTLEMENT_PROVISIONAL = 'PROVISIONAL';
+    public const SETTLEMENT_SETTLED = 'SETTLED';
+
     /**
      * The attributes that aren't mass assignable.
      *

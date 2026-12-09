@@ -15,6 +15,7 @@ use App\User;
 use App\Utils\BusinessUtil;
 use App\Utils\CostAllocationUtil;
 use App\Utils\ModuleUtil;
+use App\Utils\MonthlyVolumeDiscountUtil;
 use App\Utils\ProductUtil;
 use App\Utils\SerialNumberUtil;
 use App\Utils\TransactionUtil;
@@ -67,6 +68,7 @@ class PurchaseController extends Controller
         $business_id = request()->session()->get('user.business_id');
         if (request()->ajax()) {
             $purchases = $this->transactionUtil->getListPurchases($business_id);
+            $purchases->addSelect(DB::raw("(SELECT MAX(CASE WHEN pl.settlement_status = 'PROVISIONAL' THEN 2 WHEN pl.settlement_status = 'SETTLED' THEN 1 ELSE 0 END) FROM purchase_lines as pl WHERE pl.transaction_id = transactions.id) as volume_settlement_flag"));
 
             $permitted_locations = auth()->user()->permitted_locations();
             if ($permitted_locations != 'all') {
@@ -172,7 +174,14 @@ class PurchaseController extends Controller
                 })
                 ->removeColumn('id')
                 ->editColumn('ref_no', function ($row) {
-                    return ! empty($row->return_exists) ? $row->ref_no.' <small class="label bg-red label-round no-print" title="'.__('lang_v1.some_qty_returned').'"><i class="fas fa-undo"></i></small>' : $row->ref_no;
+                    $ref = ! empty($row->return_exists) ? $row->ref_no.' <small class="label bg-red label-round no-print" title="'.__('lang_v1.some_qty_returned').'"><i class="fas fa-undo"></i></small>' : $row->ref_no;
+                    if ((int) ($row->volume_settlement_flag ?? 0) === 2) {
+                        $ref .= ' <span class="label label-warning no-print">PROVISIONAL</span>';
+                    } elseif ((int) ($row->volume_settlement_flag ?? 0) === 1) {
+                        $ref .= ' <span class="label label-success no-print">SETTLED</span>';
+                    }
+
+                    return $ref;
                 })
                 ->editColumn(
                     'final_total',
@@ -389,6 +398,10 @@ class PurchaseController extends Controller
 
             DB::beginTransaction();
 
+            $monthlyUtil = new MonthlyVolumeDiscountUtil();
+            $monthKey = $monthlyUtil->toMonthKey($transaction_data['transaction_date']);
+            $monthlyUtil->ensureMonthOpen($business_id, $monthKey, 'create purchases');
+
             //Update reference count
             $ref_count = $this->productUtil->setAndGetReferenceCount($transaction_data['type']);
             //Generate reference number
@@ -405,8 +418,30 @@ class PurchaseController extends Controller
 
             (new CostAllocationUtil())->applyToTransaction($transaction);
 
+            $pairs = $transaction->purchase_lines()
+                ->pluck('product_id')
+                ->unique()
+                ->map(function ($pid) use ($monthKey) {
+                    return ['product_id' => (int) $pid, 'month' => $monthKey];
+                })
+                ->values()
+                ->all();
+            $monthlyUtil->recalculateForAffectedPairs($business_id, $pairs, $this->transactionUtil);
+            $transaction->refresh();
+
+            $paymentsInput = $request->input('payment');
+            if ($monthlyUtil->hasProvisionalLinesOnTransaction($transaction->id) && is_array($paymentsInput)) {
+                foreach ($paymentsInput as $payRow) {
+                    if ($this->productUtil->num_uf($payRow['amount'] ?? 0, $currency_details) > 0) {
+                        throw new \InvalidArgumentException(
+                            "Cannot record supplier payment on a provisional monthly volume-discount purchase. Please settle month {$monthKey} first."
+                        );
+                    }
+                }
+            }
+
             //Add Purchase payments
-            $this->transactionUtil->createOrUpdatePaymentLines($transaction, $request->input('payment'));
+            $this->transactionUtil->createOrUpdatePaymentLines($transaction, $paymentsInput);
 
             //update payment status
             $this->transactionUtil->updatePaymentStatus($transaction->id, $transaction->final_total);
@@ -427,6 +462,13 @@ class PurchaseController extends Controller
             $output = ['success' => 1,
                 'msg' => __('purchase.purchase_add_success'),
             ];
+        } catch (\InvalidArgumentException $e) {
+            DB::rollBack();
+
+            return back()->withInput()->with('status', [
+                'success' => 0,
+                'msg' => $e->getMessage(),
+            ]);
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
@@ -476,6 +518,33 @@ class PurchaseController extends Controller
             if (! empty($value->sub_unit_id)) {
                 $formated_purchase_line = $this->productUtil->changePurchaseLineUnit($value, $business_id);
                 $purchase->purchase_lines[$key] = $formated_purchase_line;
+            }
+        }
+
+        $monthlyUtil = new MonthlyVolumeDiscountUtil();
+        $purchase_month_key = $monthlyUtil->toMonthKey($purchase->transaction_date);
+        if ($monthlyUtil->isMonthSettled($business_id, $purchase_month_key)) {
+            return back()->with('status', [
+                'success' => 0,
+                'msg' => "Month {$purchase_month_key} is already SETTLED and locked. Cannot edit purchases in a settled month.",
+            ]);
+        }
+
+        $monthly_tier_data_by_product = [];
+        foreach ($purchase->purchase_lines as $pl) {
+            $pid = (int) $pl->product_id;
+            if (! isset($monthly_tier_data_by_product[$pid])) {
+                $tiers = $monthlyUtil->getActiveTiersForMonth($business_id, $pid, $purchase_month_key);
+                $monthly_tier_data_by_product[$pid] = [
+                    'existing_qty' => $monthlyUtil->getProductMonthlyCumulativeQty($business_id, $pid, $purchase_month_key, $purchase->id),
+                    'tiers' => $tiers->map(function ($t) {
+                        return [
+                            'min_qty' => (float) $t->min_qty,
+                            'max_qty' => $t->max_qty !== null ? (float) $t->max_qty : null,
+                            'discount_percentage' => (float) $t->discount_percentage,
+                        ];
+                    })->values()->all(),
+                ];
             }
         }
 
@@ -580,6 +649,33 @@ class PurchaseController extends Controller
             }
         }
 
+        $monthlyUtil = new MonthlyVolumeDiscountUtil();
+        $purchase_month_key = $monthlyUtil->toMonthKey($purchase->transaction_date);
+        if ($monthlyUtil->isMonthSettled($business_id, $purchase_month_key)) {
+            return back()->with('status', [
+                'success' => 0,
+                'msg' => "Month {$purchase_month_key} is already SETTLED and locked. Cannot edit purchases in a settled month.",
+            ]);
+        }
+
+        $monthly_tier_data_by_product = [];
+        foreach ($purchase->purchase_lines as $pl) {
+            $pid = (int) $pl->product_id;
+            if (! isset($monthly_tier_data_by_product[$pid])) {
+                $tiers = $monthlyUtil->getActiveTiersForMonth($business_id, $pid, $purchase_month_key);
+                $monthly_tier_data_by_product[$pid] = [
+                    'existing_qty' => $monthlyUtil->getProductMonthlyCumulativeQty($business_id, $pid, $purchase_month_key, $purchase->id),
+                    'tiers' => $tiers->map(function ($t) {
+                        return [
+                            'min_qty' => (float) $t->min_qty,
+                            'max_qty' => $t->max_qty !== null ? (float) $t->max_qty : null,
+                            'discount_percentage' => (float) $t->discount_percentage,
+                        ];
+                    })->values()->all(),
+                ];
+            }
+        }
+
         $orderStatuses = $this->productUtil->orderStatuses();
 
         $business_locations = BusinessLocation::forDropdown($business_id);
@@ -634,7 +730,9 @@ class PurchaseController extends Controller
                 'types',
                 'shortcuts',
                 'purchase_orders',
-                'common_settings'
+                'common_settings',
+                'monthly_tier_data_by_product',
+                'purchase_month_key'
             ));
     }
 
@@ -730,6 +828,14 @@ class PurchaseController extends Controller
 
             DB::beginTransaction();
 
+            $monthlyUtil = new MonthlyVolumeDiscountUtil();
+            $oldMonthKey = $monthlyUtil->toMonthKey($transaction_before->transaction_date);
+            $newMonthKey = $monthlyUtil->toMonthKey($update_data['transaction_date']);
+            $monthlyUtil->ensureMonthOpen($business_id, $oldMonthKey, 'edit purchases');
+            $monthlyUtil->ensureMonthOpen($business_id, $newMonthKey, 'move purchases into');
+
+            $beforeProductIds = $transaction->purchase_lines()->pluck('product_id')->unique()->all();
+
             //update transaction
             $transaction->update($update_data);
 
@@ -742,6 +848,17 @@ class PurchaseController extends Controller
             $delete_purchase_lines = $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, $enable_product_editing, $before_status);
 
             (new CostAllocationUtil())->applyToTransaction($transaction);
+
+            $afterProductIds = $transaction->purchase_lines()->pluck('product_id')->unique()->all();
+            $pairs = [];
+            foreach ($beforeProductIds as $pid) {
+                $pairs[] = ['product_id' => (int) $pid, 'month' => $oldMonthKey];
+            }
+            foreach ($afterProductIds as $pid) {
+                $pairs[] = ['product_id' => (int) $pid, 'month' => $newMonthKey];
+            }
+            $monthlyUtil->recalculateForAffectedPairs($business_id, $pairs, $this->transactionUtil);
+            $transaction->refresh();
 
             //Update mapping of purchase & Sell.
             $this->transactionUtil->adjustMappingPurchaseSellAfterEditingPurchase($before_status, $transaction, $delete_purchase_lines);
@@ -822,6 +939,14 @@ class PurchaseController extends Controller
                 $delete_purchase_lines = $transaction->purchase_lines;
                 DB::beginTransaction();
 
+                $monthlyUtil = new MonthlyVolumeDiscountUtil();
+                $monthKey = $monthlyUtil->toMonthKey($transaction->transaction_date);
+                $monthlyUtil->ensureMonthOpen($business_id, $monthKey, 'delete purchases');
+
+                $affectedPairs = $delete_purchase_lines->pluck('product_id')->unique()->map(function ($pid) use ($monthKey) {
+                    return ['product_id' => (int) $pid, 'month' => $monthKey];
+                })->values()->all();
+
                 $log_properities = [
                     'id' => $transaction->id,
                     'ref_no' => $transaction->ref_no,
@@ -857,6 +982,10 @@ class PurchaseController extends Controller
 
                 //Delete account transactions
                 AccountTransaction::where('transaction_id', $id)->delete();
+
+                if ($transaction_status === 'received' && ! empty($affectedPairs)) {
+                    $monthlyUtil->recalculateForAffectedPairs($business_id, $affectedPairs, $this->transactionUtil);
+                }
 
                 PurchaseCreatedOrModified::dispatch($transaction, true);
 
@@ -1077,6 +1206,21 @@ class PurchaseController extends Controller
 
                 $last_purchase_line = $this->getLastPurchaseLine($variation_id, $location_id, $supplier_id);
 
+                $monthlyUtil = new MonthlyVolumeDiscountUtil();
+                $monthKey = date('Y-m');
+                $rawDate = $request->input('transaction_date');
+                if (! empty($rawDate)) {
+                    try {
+                        $monthKey = $monthlyUtil->toMonthKey($this->productUtil->uf_date($rawDate, true));
+                    } catch (\Exception $e) {
+                        $monthKey = date('Y-m');
+                    }
+                }
+                $excludePurchaseId = $request->input('purchase_id') ? (int) $request->input('purchase_id') : null;
+                $existing_month_qty = $is_purchase_order ? 0.0 : $monthlyUtil->getProductMonthlyCumulativeQty($business_id, (int) $product_id, $monthKey, $excludePurchaseId);
+                $active_monthly_tiers = $is_purchase_order ? collect() : $monthlyUtil->getActiveTiersForMonth($business_id, (int) $product_id, $monthKey);
+                $active_month_key = $monthKey;
+
                 return view('purchase.partials.purchase_entry_row')
                     ->with(compact(
                         'product',
@@ -1088,7 +1232,10 @@ class PurchaseController extends Controller
                         'hide_tax',
                         'sub_units',
                         'is_purchase_order',
-                        'last_purchase_line'
+                        'last_purchase_line',
+                        'existing_month_qty',
+                        'active_monthly_tiers',
+                        'active_month_key'
                     ));
             }
         }
@@ -1402,6 +1549,10 @@ class PurchaseController extends Controller
 
             DB::beginTransaction();
 
+            $monthlyUtil = new MonthlyVolumeDiscountUtil();
+            $monthKey = $monthlyUtil->toMonthKey($transaction->transaction_date);
+            $monthlyUtil->ensureMonthOpen($business_id, $monthKey, 'change purchase status');
+
             $serialUtil = new SerialNumberUtil();
             if ($before_status === 'received' && $update_data['status'] !== 'received') {
                 $serialUtil->deletePurchaseLinesSerials($transaction->purchase_lines->pluck('id'), (int) $transaction->location_id);
@@ -1429,6 +1580,13 @@ class PurchaseController extends Controller
             //Adjust stock over selling if found
             $this->productUtil->adjustStockOverSelling($transaction);
 
+            if ($before_status !== $update_data['status'] && ($before_status === 'received' || $update_data['status'] === 'received')) {
+                $pairs = $transaction->purchase_lines->pluck('product_id')->unique()->map(function ($pid) use ($monthKey) {
+                    return ['product_id' => (int) $pid, 'month' => $monthKey];
+                })->values()->all();
+                $monthlyUtil->recalculateForAffectedPairs($business_id, $pairs, $this->transactionUtil);
+            }
+
             DB::commit();
 
             $output = ['success' => 1,
@@ -1444,5 +1602,52 @@ class PurchaseController extends Controller
         }
 
         return $output;
+    }
+
+    /**
+     * AJAX helper returning existing monthly cumulative quantity and active tiers for products on a given purchase date.
+     */
+    public function getMonthlyTierStatus(Request $request)
+    {
+        if (! $request->ajax()) {
+            abort(404);
+        }
+
+        $business_id = (int) $request->session()->get('user.business_id');
+        $product_ids = array_values(array_unique(array_filter(array_map('intval', (array) $request->input('product_ids', [])))));
+        $exclude_purchase_id = $request->input('purchase_id') ? (int) $request->input('purchase_id') : null;
+
+        $monthlyUtil = new MonthlyVolumeDiscountUtil();
+        $monthKey = date('Y-m');
+        $rawDate = $request->input('transaction_date');
+        if (! empty($rawDate)) {
+            try {
+                $monthKey = $monthlyUtil->toMonthKey($this->productUtil->uf_date($rawDate, true));
+            } catch (\Exception $e) {
+                $monthKey = date('Y-m');
+            }
+        }
+
+        $is_settled = $monthlyUtil->isMonthSettled($business_id, $monthKey);
+        $items = [];
+        foreach ($product_ids as $pid) {
+            $tiers = $monthlyUtil->getActiveTiersForMonth($business_id, $pid, $monthKey);
+            $items[$pid] = [
+                'existing_qty' => $monthlyUtil->getProductMonthlyCumulativeQty($business_id, $pid, $monthKey, $exclude_purchase_id),
+                'tiers' => $tiers->map(function ($t) {
+                    return [
+                        'min_qty' => (float) $t->min_qty,
+                        'max_qty' => $t->max_qty !== null ? (float) $t->max_qty : null,
+                        'discount_percentage' => (float) $t->discount_percentage,
+                    ];
+                })->values()->all(),
+            ];
+        }
+
+        return response()->json([
+            'month_key' => $monthKey,
+            'is_settled' => $is_settled,
+            'items' => $items,
+        ]);
     }
 }

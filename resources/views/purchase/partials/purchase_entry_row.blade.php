@@ -145,7 +145,36 @@
             @endif
         </td>
         <td>
-            {!! Form::text('purchases[' . $row_count . '][discount_percent]', number_format($discount_percent, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input-sm inline_discounts input_number', 'required']); !!}
+            @php
+                $has_monthly_tiers = empty($is_purchase_order) && !empty($active_monthly_tiers) && $active_monthly_tiers->isNotEmpty();
+                $tier_payload = $has_monthly_tiers ? $active_monthly_tiers->map(function ($t) {
+                    return [
+                        'min_qty' => (float) $t->min_qty,
+                        'max_qty' => $t->max_qty !== null ? (float) $t->max_qty : null,
+                        'discount_percentage' => (float) $t->discount_percentage,
+                    ];
+                })->values()->all() : [];
+                $discount_attrs = ['class' => 'form-control input-sm inline_discounts input_number', 'required'];
+                if ($has_monthly_tiers) {
+                    $discount_attrs['readonly'] = 'readonly';
+                    $discount_attrs['data-monthly-locked'] = '1';
+                }
+            @endphp
+            {!! Form::text('purchases[' . $row_count . '][discount_percent]', number_format($discount_percent, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), $discount_attrs); !!}
+
+            <div class="monthly_volume_discount_box @if(!$has_monthly_tiers) hide @endif"
+                 data-product-id="{{ $product->id }}"
+                 data-existing-month-qty="{{ $existing_month_qty ?? 0 }}"
+                 data-month-key="{{ $active_month_key ?? date('Y-m') }}"
+                 data-monthly-tiers='@json($tier_payload)'
+                 style="margin-top: 4px; text-align: left;">
+                <span class="label label-primary" style="display:inline-block; white-space: normal; text-align: left; line-height: 1.35;">
+                    <i class="fa fa-layer-group"></i>
+                    <span class="mv_month_label">{{ $active_month_key ?? date('Y-m') }}</span>:
+                    Qty <strong class="mv_cum_qty">0</strong>
+                    &rarr; <strong class="mv_tier_pct">0%</strong>
+                </span>
+            </div>
 
             @if(!empty($last_purchase_line))
                 <br>

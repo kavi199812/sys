@@ -227,4 +227,11 @@ class Product extends Model
     {
         return $this->hasMany(\App\ProductSerialNumber::class, 'product_id');
     }
+
+    public function discount_tiers()
+    {
+        return $this->hasMany(\App\ItemDiscountTier::class, 'product_id')
+            ->orderBy('effective_from', 'asc')
+            ->orderBy('min_qty', 'asc');
+    }
 }
