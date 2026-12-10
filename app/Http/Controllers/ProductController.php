@@ -9,6 +9,7 @@ use App\Category;
 use App\Exports\ProductsExport;
 use App\Media;
 use App\Product;
+use App\ProductSerialNumber;
 use App\ProductVariation;
 use App\PurchaseLine;
 use App\SellingPriceGroup;
@@ -1702,12 +1703,29 @@ class ProductController extends Controller
                 $combo_variations = $this->productUtil->__getComboProductDetails($product['variations'][0]->combo_variations, $business_id);
             }
 
+            $in_stock_serials = collect();
+            if ($product->enable_serial_number == 1 && Schema::hasTable('product_serial_numbers')) {
+                $serialQuery = ProductSerialNumber::where('business_id', $business_id)
+                    ->where('product_id', $product->id)
+                    ->where('status', ProductSerialNumber::STATUS_IN_STOCK)
+                    ->with('location')
+                    ->orderBy('id');
+
+                $permitted_locations = auth()->user()->permitted_locations();
+                if ($permitted_locations != 'all') {
+                    $serialQuery->whereIn('location_id', $permitted_locations);
+                }
+
+                $in_stock_serials = $serialQuery->get();
+            }
+
             return view('product.view-modal')->with(compact(
                 'product',
                 'rack_details',
                 'allowed_group_prices',
                 'group_price_details',
-                'combo_variations'
+                'combo_variations',
+                'in_stock_serials'
             ));
         } catch (\Exception $e) {
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());

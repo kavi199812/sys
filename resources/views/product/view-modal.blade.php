@@ -171,6 +171,33 @@
 	      			</div>
 	      		</div>
       		@endif
+      		@if($product->enable_serial_number == 1)
+	      		<div class="row" style="margin-top: 12px;">
+	      			<div class="col-md-12">
+	      				<strong>
+	      					<i class="fa fa-barcode"></i> @lang('lang_v1.serial_numbers')
+	      					(In Stock: {{ isset($in_stock_serials) ? $in_stock_serials->count() : 0 }})
+	      				</strong>
+	      				<a href="{{ action([\App\Http\Controllers\SerialNumberController::class, 'index'], ['product_id' => $product->id]) }}"
+	      				   class="btn btn-xs btn-default pull-right no-print">
+	      					<i class="fa fa-search"></i> @lang('lang_v1.serial_number_lookup')
+	      				</a>
+	      				<div style="margin-top: 8px; max-height: 170px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px; background: #f8fafc;">
+	      					@forelse($in_stock_serials ?? [] as $sn)
+	      						<a href="{{ action([\App\Http\Controllers\SerialNumberController::class, 'show'], [$sn->id]) }}"
+	      						   target="_blank"
+	      						   class="label label-success"
+	      						   title="{{ optional($sn->location)->name }}"
+	      						   style="display: inline-block; margin: 2px 3px 2px 0; font-size: 12px; padding: 4px 7px;">
+	      							{{ $sn->serial_number }}
+	      						</a>
+	      					@empty
+	      						<span class="text-muted small">No in-stock serial numbers found.</span>
+	      					@endforelse
+	      				</div>
+	      			</div>
+	      		</div>
+      		@endif
       	</div>
       	<div class="modal-footer">
       		<button type="button" class="tw-dw-btn tw-dw-btn-primary tw-text-white no-print" 

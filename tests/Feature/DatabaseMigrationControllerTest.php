@@ -124,4 +124,36 @@ class DatabaseMigrationControllerTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('Monthly Volume Discount Tiers');
     }
+
+    public function test_product_view_modal_displays_in_stock_serial_numbers()
+    {
+        $business = Business::first();
+        $user = $business ? User::where('business_id', $business->id)->first() : null;
+        $product = $business
+            ? Product::where('business_id', $business->id)->where('enable_serial_number', 1)->first()
+            : null;
+
+        if (! $business || ! $user || ! $product) {
+            $this->markTestSkipped('Insufficient serial-tracked product data.');
+        }
+
+        $adminRole = Role::firstOrCreate(['name' => 'Admin#' . $business->id, 'guard_name' => 'web']);
+        if (! $user->hasRole($adminRole->name)) {
+            $user->assignRole($adminRole->name);
+        }
+
+        $response = $this->actingAs($user)
+            ->get('/products/view/' . $product->id);
+
+        $response->assertStatus(200);
+        $response->assertSee('Serial Numbers');
+        $response->assertSee('In Stock:');
+
+        $stockDetailsResponse = $this->actingAs($user)
+            ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
+            ->get('/reports/stock-report?for=view_product&product_id=' . $product->id);
+
+        $stockDetailsResponse->assertStatus(200);
+        $stockDetailsResponse->assertSee('Current stock');
+    }
 }
