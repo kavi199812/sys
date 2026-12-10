@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Utils\Util;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Log;
 
@@ -76,7 +77,8 @@ class DatabaseMigrationController extends Controller
         }
 
         try {
-            @ini_set('max_execution_time', 0);
+            @ini_set('max_execution_time', 120);
+            DB::disableQueryLog();
 
             Artisan::call('migrate', ['--force' => true]);
             $artisanOutput = trim(Artisan::output());

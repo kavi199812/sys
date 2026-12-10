@@ -7,10 +7,9 @@ use App\ProductVariation;
 use App\PurchaseLine;
 use App\SellingPriceGroup;
 use App\Transaction;
-use App\Utils\ProductUtil;
-use App\Utils\SerialNumberUtil;
 use App\Variation;
 use App\VariationGroupPrice;
+use App\VariationLocationDetails;
 use App\Warranty;
 use Carbon\Carbon;
 use Illuminate\Database\Migrations\Migration;
@@ -64,20 +63,18 @@ return new class extends Migration
             $fyStart->subYear();
         }
         $openingStockDate = $fyStart->toDateTimeString();
-
-        $productUtil = app(ProductUtil::class);
-        $serialUtil = app(SerialNumberUtil::class);
+        $now = Carbon::now()->toDateTimeString();
 
         $items = $this->getSheet1Catalog();
 
+        DB::disableQueryLog();
         DB::transaction(function () use (
             $businessId,
             $userId,
             $locationId,
             $unitId,
             $openingStockDate,
-            $productUtil,
-            $serialUtil,
+            $now,
             $items
         ) {
             // 1. Ensure 1 Year Warranty exists
@@ -290,15 +287,24 @@ return new class extends Migration
                     ->exists();
 
                 if (! $existingOpening && $qty > 0) {
-                    $productUtil->updateProductQuantity(
-                        $locationId,
-                        $product->id,
-                        $variation->id,
-                        $qty,
-                        0,
-                        null,
-                        false
-                    );
+                    $vld = VariationLocationDetails::where('variation_id', $variation->id)
+                        ->where('product_id', $product->id)
+                        ->where('product_variation_id', $productVariation->id)
+                        ->where('location_id', $locationId)
+                        ->first();
+
+                    if (empty($vld)) {
+                        VariationLocationDetails::create([
+                            'variation_id' => $variation->id,
+                            'product_id' => $product->id,
+                            'product_variation_id' => $productVariation->id,
+                            'location_id' => $locationId,
+                            'qty_available' => $qty,
+                        ]);
+                    } else {
+                        $vld->qty_available += $qty;
+                        $vld->save();
+                    }
 
                     $openingTx = Transaction::create([
                         'type' => 'opening_stock',
@@ -328,14 +334,74 @@ return new class extends Migration
                     $openingTx->purchase_lines()->save($purchaseLine);
 
                     if ($enableSerial === 1) {
-                        $serialUtil->syncOpeningStockInStockSerials(
-                            $businessId,
-                            $locationId,
-                            $purchaseLine,
-                            $serials,
-                            (float) $qty,
-                            $userId
-                        );
+                        $cleanSerials = array_values(array_unique(array_filter(array_map('trim', $serials), function ($s) {
+                            return $s !== '';
+                        })));
+
+                        $existingSerialsLower = DB::table('product_serial_numbers')
+                            ->where('business_id', $businessId)
+                            ->where('product_id', $product->id)
+                            ->whereIn('serial_number', $cleanSerials)
+                            ->pluck('serial_number')
+                            ->map(function ($s) {
+                                return mb_strtolower((string) $s);
+                            })
+                            ->flip()
+                            ->all();
+
+                        $serialRows = [];
+                        foreach ($cleanSerials as $serial) {
+                            if (isset($existingSerialsLower[mb_strtolower($serial)])) {
+                                continue;
+                            }
+                            $serialRows[] = [
+                                'business_id' => $businessId,
+                                'location_id' => $locationId,
+                                'product_id' => $product->id,
+                                'variation_id' => $variation->id,
+                                'serial_number' => $serial,
+                                'status' => ProductSerialNumber::STATUS_IN_STOCK,
+                                'source_type' => ProductSerialNumber::SOURCE_OPENING_STOCK,
+                                'purchase_transaction_id' => $openingTx->id,
+                                'purchase_line_id' => $purchaseLine->id,
+                                'created_by' => $userId,
+                                'created_at' => $now,
+                                'updated_at' => $now,
+                            ];
+                        }
+
+                        foreach (array_chunk($serialRows, 100) as $chunk) {
+                            DB::table('product_serial_numbers')->insert($chunk);
+                        }
+
+                        $insertedSerialIds = DB::table('product_serial_numbers')
+                            ->where('business_id', $businessId)
+                            ->where('product_id', $product->id)
+                            ->where('purchase_line_id', $purchaseLine->id)
+                            ->pluck('id')
+                            ->all();
+
+                        $historyRows = [];
+                        foreach ($insertedSerialIds as $snId) {
+                            $historyRows[] = [
+                                'business_id' => $businessId,
+                                'serial_number_id' => $snId,
+                                'action' => 'opening_stock',
+                                'transaction_id' => $openingTx->id,
+                                'from_location_id' => null,
+                                'to_location_id' => $locationId,
+                                'from_status' => null,
+                                'to_status' => ProductSerialNumber::STATUS_IN_STOCK,
+                                'notes' => null,
+                                'created_by' => $userId,
+                                'created_at' => $now,
+                                'updated_at' => $now,
+                            ];
+                        }
+
+                        foreach (array_chunk($historyRows, 100) as $chunk) {
+                            DB::table('serial_number_histories')->insert($chunk);
+                        }
                     }
                 }
             }
