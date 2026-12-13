@@ -199,6 +199,7 @@ class TransactionPaymentController extends Controller
             $payments = $payments_query->get();
             $location_id = ! empty($transaction->location_id) ? $transaction->location_id : null;
             $payment_types = $this->transactionUtil->payment_types($location_id, true);
+            $payment_types['contra_offset'] = __('lang_v1.contra_offset');
 
             return view('transaction_payment.show_payments')
                     ->with(compact('transaction', 'payments', 'payment_types', 'accounts_enabled'));
@@ -221,6 +222,9 @@ class TransactionPaymentController extends Controller
             $business_id = request()->session()->get('user.business_id');
 
             $payment_line = TransactionPayment::with(['denominations'])->where('method', '!=', 'advance')->findOrFail($id);
+            if (! empty($payment_line->due_offset_id)) {
+                abort(403, __('lang_v1.contra_offset_delete_from_module'));
+            }
 
             $transaction = Transaction::where('id', $payment_line->transaction_id)
                                         ->where('business_id', $business_id)
@@ -272,6 +276,9 @@ class TransactionPaymentController extends Controller
             }
 
             $payment = TransactionPayment::where('method', '!=', 'advance')->findOrFail($id);
+            if (! empty($payment->due_offset_id)) {
+                throw new \InvalidArgumentException(__('lang_v1.contra_offset_delete_from_module'));
+            }
 
             if (! empty($request->input('denominations'))) {
                 $this->transactionUtil->updateCashDenominations($payment, $request->input('denominations'));
@@ -346,9 +353,12 @@ class TransactionPaymentController extends Controller
 
         if (request()->ajax()) {
             try {
-                $payment = TransactionPayment::findOrFail($id);
-
                 DB::beginTransaction();
+
+                $payment = TransactionPayment::findOrFail($id);
+                if (! empty($payment->due_offset_id)) {
+                    throw new \InvalidArgumentException(__('lang_v1.contra_offset_delete_from_module'));
+                }
 
                 if (! empty($payment->transaction_id)) {
                     TransactionPayment::deletePayment($payment);
@@ -690,6 +700,7 @@ class TransactionPaymentController extends Controller
             }
 
             $payment_types = $this->transactionUtil->payment_types(null, false, $business_id);
+            $payment_types['contra_offset'] = __('lang_v1.contra_offset');
 
             return view('transaction_payment.single_payment_view')
                     ->with(compact('single_payment_line', 'transaction', 'payment_types'));
@@ -724,6 +735,7 @@ class TransactionPaymentController extends Controller
                                                     ->get();
 
             $payment_types = $this->transactionUtil->payment_types(null, false, $business_id);
+            $payment_types['contra_offset'] = __('lang_v1.contra_offset');
 
             return view('transaction_payment.show_child_payments')
                     ->with(compact('child_payments', 'payment_types'));

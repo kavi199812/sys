@@ -13,6 +13,7 @@ use App\Http\Controllers\CashRegisterController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CombinedPurchaseReturnController;
 use App\Http\Controllers\ContactController;
+use App\Http\Controllers\ContactDueOffsetController;
 use App\Http\Controllers\CustomerGroupController;
 use App\Http\Controllers\DashboardConfiguratorController;
 use App\Http\Controllers\DatabaseMigrationController;
@@ -378,6 +379,12 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('sell-return/get-product-row', [SellReturnController::class, 'getProductRow']);
     Route::get('/sell-return/print/{id}', [SellReturnController::class, 'printInvoice']);
     Route::get('/sell-return/add/{id}', [SellReturnController::class, 'add']);
+
+    //Contacts Due Offsets (Contra)
+    Route::get('due-offsets', [ContactDueOffsetController::class, 'index'])->name('due-offsets.index');
+    Route::get('due-offsets/summary/{contact_id}', [ContactDueOffsetController::class, 'summary'])->name('due-offsets.summary');
+    Route::post('due-offsets', [ContactDueOffsetController::class, 'store'])->name('due-offsets.store');
+    Route::delete('due-offsets/{id}', [ContactDueOffsetController::class, 'destroy'])->name('due-offsets.destroy');
 
     //Backup
     Route::get('backup/download/{file_name}', [BackUpController::class, 'download']);

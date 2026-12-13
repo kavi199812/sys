@@ -5308,6 +5308,7 @@ class TransactionUtil extends Util
         }
 
         $paymentTypes = $this->payment_types(null, true, $business_id);
+        $paymentTypes['contra_offset'] = __('lang_v1.contra_offset');
 
         $total_reverse_payment = 0;
 
@@ -6038,12 +6039,9 @@ class TransactionUtil extends Util
             $due_payment_type = $contact->type == 'supplier' ? 'purchase' : 'sell';
         }
 
-        $prefix_type = '';
-        if ($contact->type == 'customer') {
-            $prefix_type = 'sell_payment';
-        } elseif ($contact->type == 'supplier') {
-            $prefix_type = 'purchase_payment';
-        }
+        $prefix_type = in_array($due_payment_type, ['purchase', 'purchase_return'], true)
+            ? 'purchase_payment'
+            : 'sell_payment';
         $ref_count = $this->setAndGetReferenceCount($prefix_type, $business_id);
         //Generate reference number
         $payment_ref_no = $this->generateReferenceNumber($prefix_type, $ref_count, $business_id);

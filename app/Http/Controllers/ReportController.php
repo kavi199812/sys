@@ -901,7 +901,7 @@ class ReportController extends Controller
                     $count = count($methods);
                     $payment_method = '';
                     if ($count == 1) {
-                        $payment_method = $payment_types[$methods[0]];
+                        $payment_method = $payment_types[$methods[0]] ?? ($methods[0] === 'contra_offset' ? __('lang_v1.contra_offset') : $methods[0]);
                     } elseif ($count > 1) {
                         $payment_method = __('lang_v1.checkout_multi_pay');
                     }
@@ -2380,6 +2380,7 @@ class ReportController extends Controller
             }
 
             $payment_types = $this->transactionUtil->payment_types(null, true, $business_id);
+            $payment_types['contra_offset'] = __('lang_v1.contra_offset');
 
             return Datatables::of($query)
                  ->editColumn('ref_no', function ($row) {
@@ -2439,6 +2440,7 @@ class ReportController extends Controller
         $business_id = $request->session()->get('user.business_id');
 
         $payment_types = $this->transactionUtil->payment_types(null, true, $business_id);
+        $payment_types['contra_offset'] = __('lang_v1.contra_offset');
         if ($request->ajax()) {
             $customer_id = $request->get('supplier_id', null);
             $contact_filter1 = ! empty($customer_id) ? "AND t.contact_id=$customer_id" : '';
@@ -3535,7 +3537,7 @@ class ReportController extends Controller
                     $count = count($methods);
                     $payment_method = '';
                     if ($count == 1) {
-                        $payment_method = $payment_types[$methods[0]];
+                        $payment_method = $payment_types[$methods[0]] ?? ($methods[0] === 'contra_offset' ? __('lang_v1.contra_offset') : $methods[0]);
                     } elseif ($count > 1) {
                         $payment_method = __('lang_v1.checkout_multi_pay');
                     }

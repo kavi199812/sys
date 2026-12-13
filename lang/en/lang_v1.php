@@ -1578,4 +1578,12 @@ return [
     'clear_application_cache' => 'Clear Application Cache',
     'migrations_executed_successfully' => 'Database migrations executed successfully.',
     'cache_cleared_successfully' => 'Application cache cleared successfully.',
+    'due_offsets' => 'Due Offsets (Contra)',
+    'contra_offset' => 'Contra / Due Offset',
+    'apply_due_offset' => 'Apply Due Offset',
+    'due_offset_requires_both_contact' => 'Due offsets are only allowed for contacts configured as Both (Supplier & Customer).',
+    'due_offset_amount_positive' => 'Offset amount must be greater than zero.',
+    'due_offset_applied_success' => 'Supplier and customer dues offset successfully.',
+    'due_offset_deleted_success' => 'Due offset reversed and deleted successfully.',
+    'contra_offset_delete_from_module' => 'Contra / Due Offset payments must be reversed together from Contacts → Due Offsets.',
 ];

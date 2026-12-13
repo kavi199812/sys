@@ -41,6 +41,11 @@
             </div>
         @endif
         <div class="col-sm-12">
+            @if($contact->type == 'both' && (auth()->user()->hasRole('Admin#' . session('business.id')) || (auth()->user()->can('purchase.payments') && auth()->user()->can('sell.payments'))))
+                <a href="{{ route('due-offsets.index', ['contact_id' => $contact->id]) }}" class="tw-dw-btn tw-dw-btn-warning tw-text-white tw-dw-btn-sm pull-right tw-m-2">
+                    <i class="fa fa-exchange-alt" aria-hidden="true"></i> @lang('lang_v1.due_offsets')
+                </a>
+            @endif
             <button type="button" class="tw-dw-btn tw-dw-btn-primary tw-text-white tw-dw-btn-sm pull-right tw-m-2" data-toggle="modal" data-target="#add_discount_modal">@lang('lang_v1.add_discount')</button>
         </div>
     </div>

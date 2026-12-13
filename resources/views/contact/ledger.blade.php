@@ -85,22 +85,42 @@
 
             @if( $contact->type == 'customer' || $contact->type == 'both')
                 <tr>
-                    <td>@lang('sale.total_paid')</td>
+                    <td>@lang('sale.total_paid') @if($contact->type == 'both') <small class="text-muted">(@lang('contact.customer'))</small> @endif</td>
                     <td class="align-right">@format_currency($ledger_details['all_invoice_paid'])</td>
                 </tr>
             @endif
 
             @if( $contact->type == 'supplier' || $contact->type == 'both')
                 <tr>
-                    <td>@lang('sale.total_paid')</td>
+                    <td>@lang('sale.total_paid') @if($contact->type == 'both') <small class="text-muted">(@lang('purchase.supplier'))</small> @endif</td>
                     <td class="align-right">@format_currency($ledger_details['all_purchase_paid'])</td>
                 </tr>
             @endif
 
-			<tr >
-				<td><strong>@lang('lang_v1.balance_due')</strong></td>
-				<td class="align-right">@format_currency($ledger_details['all_balance_due'])</td>
-			</tr>
+            @if($contact->type == 'both')
+                @php
+                    $custDue = (float) $ledger_details['all_total_invoice'] - (float) $ledger_details['all_invoice_paid'];
+                    $supDue = (float) $ledger_details['all_total_purchase'] - (float) $ledger_details['all_purchase_paid'];
+                    $netDue = $custDue - $supDue;
+                @endphp
+                <tr>
+                    <td>@lang('contact.total_sale_due')</td>
+                    <td class="align-right">@format_currency($custDue)</td>
+                </tr>
+                <tr>
+                    <td>@lang('contact.total_purchase_due')</td>
+                    <td class="align-right">@format_currency($supDue)</td>
+                </tr>
+                <tr>
+                    <td><strong>Net Balance @if($netDue > 0) (Receivable) @elseif($netDue < 0) (Payable) @endif</strong></td>
+                    <td class="align-right"><strong>@format_currency(abs($netDue))</strong></td>
+                </tr>
+            @else
+				<tr >
+					<td><strong>@lang('lang_v1.balance_due')</strong></td>
+					<td class="align-right">@format_currency($ledger_details['all_balance_due'])</td>
+				</tr>
+            @endif
 		</table>
 	</div>
 </div>

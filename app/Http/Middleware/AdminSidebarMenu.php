@@ -89,7 +89,7 @@ class AdminSidebarMenu
             if (auth()->user()->can('supplier.view') || auth()->user()->can('customer.view') || auth()->user()->can('supplier.view_own') || auth()->user()->can('customer.view_own')) {
                 $menu->dropdown(
                     __('contact.contacts'),
-                    function ($sub) {
+                    function ($sub) use ($is_admin) {
                         if (auth()->user()->can('supplier.view') || auth()->user()->can('supplier.view_own')) {
                             $sub->url(
                                 action([\App\Http\Controllers\ContactController::class, 'index'], ['type' => 'supplier']),
@@ -114,6 +114,14 @@ class AdminSidebarMenu
                                 action([\App\Http\Controllers\ContactController::class, 'getImportContacts']),
                                 __('lang_v1.import_contacts'),
                                 ['icon' => '', 'active' => request()->segment(1) == 'contacts' && request()->segment(2) == 'import']
+                            );
+                        }
+
+                        if ($is_admin || (auth()->user()->can('purchase.payments') && auth()->user()->can('sell.payments'))) {
+                            $sub->url(
+                                action([\App\Http\Controllers\ContactDueOffsetController::class, 'index']),
+                                __('lang_v1.due_offsets'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'due-offsets']
                             );
                         }
 

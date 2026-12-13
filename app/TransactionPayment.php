@@ -40,6 +40,14 @@ class TransactionPayment extends Model
     }
 
     /**
+     * Get the due offset record associated with this payment (if contra offset).
+     */
+    public function due_offset()
+    {
+        return $this->belongsTo(\App\ContactDueOffset::class, 'due_offset_id');
+    }
+
+    /**
      * Get child payments
      */
     public function child_payments()
